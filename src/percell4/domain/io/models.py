@@ -265,7 +265,7 @@ class FlimConfig:
     bin_x: int = 0
     bin_y: int = 0
     bin_t: int = 0
-    bin_dtype: str = "uint16"
+    bin_dtype: str = "uint32"
     bin_dim_order: str = "XYTC"
     bin_header_bytes: int = 0
 

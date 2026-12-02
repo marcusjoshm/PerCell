@@ -137,6 +137,24 @@ def read_sdt(filepath: str | Path) -> dict[str, Any]:
     return {"array": decay, "intensity": intensity, "metadata": metadata}
 
 
+def _dtype_hint(file_size: int, expected_elements: int, dtype: str) -> str:
+    """Name the data type that fits a .bin file of this size, if one does.
+
+    A file is taken to fit a type when its size is the geometry times that
+    type's width plus a small header (under 1000 bytes, as auto-detect allows).
+    """
+    for candidate in ("uint32", "uint16", "float32", "uint8"):
+        if candidate == dtype:
+            continue
+        payload = expected_elements * np.dtype(candidate).itemsize
+        if 0 <= file_size - payload < 1000:
+            return (
+                f" The file size fits {candidate} with these dimensions: "
+                f"tick FLIM .bin Parameters and set Data type to {candidate}."
+            )
+    return ""
+
+
 def read_flim_bin(
     filepath: str | Path,
     x_dim: int = 512,
@@ -191,9 +209,11 @@ def read_flim_bin(
     raw = np.fromfile(str(filepath), dtype=np_dtype, offset=header_bytes)
 
     if len(raw) != expected_elements:
+        hint = _dtype_hint(file_size, expected_elements, dtype)
         raise ValueError(
             f"Expected {expected_elements} elements, got {len(raw)}. "
             f"Check dimensions ({x_dim}x{y_dim}x{t_dim}) and dtype ({dtype})."
+            + hint
         )
 
     # Reshape according to dim_order

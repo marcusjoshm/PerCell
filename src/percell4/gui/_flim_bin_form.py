@@ -98,7 +98,7 @@ class FlimBinParamsForm(QWidget):
 
     Checkable: when unchecked, :meth:`flim_config` returns defaults so
     ``add_decay_to_dataset`` falls back to its built-in
-    512/512/132/uint16/YXT/0 geometry — matching the single-dataset flow.
+    512/512/132/uint32/YXT/0 geometry — matching the single-dataset flow.
     """
 
     changed = Signal()

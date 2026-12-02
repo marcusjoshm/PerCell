@@ -211,7 +211,7 @@ def add_decay_to_dataset(
         "x_dim": flim_config.bin_x or 512,
         "y_dim": flim_config.bin_y or 512,
         "t_dim": flim_config.bin_t or 132,
-        "dtype": flim_config.bin_dtype or "uint16",
+        "dtype": flim_config.bin_dtype or "uint32",
         "dim_order": flim_config.bin_dim_order or "YXT",
         "header_bytes": flim_config.bin_header_bytes or 0,
     }
