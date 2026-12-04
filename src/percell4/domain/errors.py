@@ -166,3 +166,12 @@ class AddProjectionError(PercellError):
     stores the requested projection. The message says which, so batch tools
     can report it per dataset. The dataset is left unchanged.
     """
+
+
+class ProcessChannelError(PercellError):
+    """A Process operation cannot be saved as a new channel.
+
+    Raised when the result's channel name is already taken, the source or
+    second image is missing, or the chain needs a stack the dataset does not
+    have. The dataset is left unchanged.
+    """
