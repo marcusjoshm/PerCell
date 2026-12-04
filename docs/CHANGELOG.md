@@ -12,6 +12,16 @@ the README for the current list.
 
 ### Added
 
+- **FIJI-style Process tools (December 2026).** A new **Process** tab in the
+  launcher's sidebar, between Segmentation and Analysis, holds 69 tools of
+  FIJI's Process menu, grouped as FIJI groups them (Process, Noise, Filters,
+  Binary, Math, FFT, Morphology). Each opens a dialog of its parameters with
+  FIJI's defaults; **Run** saves the result as a new channel next to the
+  original (never changed), named after the operation, with the operation
+  and every parameter recorded in the dataset. `percell-batch-process` runs
+  any of them, or a short chain, over many datasets, and `--from-record`
+  replays a recorded channel on others. See the manual's
+  [Process](manual/11-process.md) chapter and [Command-line tools](cli.md).
 - **Per-particle FRET efficiency (FLIM-FRET analysis).** A new
   **Per-particle analysis** mode gives each particle (8-connected blob) of the
   donor + acceptor mask its own FRET efficiency, measured against a donor-only

@@ -235,9 +235,10 @@ def test_launcher_exposes_an_advanced_sidebar_entry():
 
 
 def test_advanced_is_registered_last_so_existing_positions_hold():
-    """Sidebar order is positional. Inserting anywhere but the end would
-    shift every panel after it, and Batch Tools resolves its own index by
-    scanning this list."""
+    """Sidebar order is positional: Advanced stays last, and every other
+    entry keeps its place (Process, inserted between Segmentation and
+    Analysis on purpose, is the one deliberate shift). Batch Tools resolves
+    its own index by scanning this list, so the shift is safe."""
     import re
     from pathlib import Path
 
@@ -252,6 +253,7 @@ def test_advanced_is_registered_last_so_existing_positions_hold():
         "I/O",
         "Viewer",
         "Segmentation",
+        "Process",
         "Analysis",
         "FLIM",
         "Workflows",

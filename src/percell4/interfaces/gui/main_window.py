@@ -216,6 +216,10 @@ class LauncherWindow(QMainWindow):
             ("I/O", self._create_io_panel),
             ("Viewer", self._create_viewer_panel),
             ("Segmentation", self._create_segment_panel),
+            # FIJI-style Process tools. Inserted here on purpose, so every
+            # later tab moved down one; nothing addresses a tab by number
+            # (Batch Tools finds its index by name below).
+            ("Process", self._create_process_panel),
             ("Analysis", self._create_analysis_panel),
             ("FLIM", self._create_flim_panel),
             ("Workflows", self._create_scripts_workflows_panel),
@@ -306,6 +310,17 @@ class LauncherWindow(QMainWindow):
             self.data_model, launcher=self
         )
         return self._seg_panel
+
+    def _create_process_panel(self) -> QWidget:
+        from percell4.interfaces.gui.task_panels.process_panel import ProcessPanel
+
+        self._process_panel = ProcessPanel(
+            self.data_model,
+            get_repo=lambda: self._repo,
+            get_viewer_window=lambda: self._windows.get("viewer"),
+            show_status=lambda msg: self.statusBar().showMessage(msg),
+        )
+        return self._process_panel
 
     def _create_analysis_panel(self) -> QWidget:
         from percell4.interfaces.gui.task_panels.analysis_panel import AnalysisPanel

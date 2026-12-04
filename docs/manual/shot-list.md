@@ -21,3 +21,4 @@ Then replace the chapter's *Screenshot to come* note with the image link.
 
 | File | Chapter | Window | How to open it | What it should show |
 |---|---|---|---|---|
+| `images/tab-process.png` | [11. Process](11-process.md) | Launcher, **Process** tab | Open a dataset, choose the **Process** tab, open the **Filters** group | The groups, with **Process** and **Filters** open |
