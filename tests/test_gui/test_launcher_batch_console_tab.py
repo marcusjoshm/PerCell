@@ -39,11 +39,13 @@ def test_existing_tab_order_preserved(qtbot):
     launcher = _make_launcher()
     qtbot.addWidget(launcher)
     names = [b.text() for b in launcher._sidebar_buttons]
-    # Tabs before the new one keep their positions.
-    assert names[:6] == [
+    # Tabs before Batch Tools, in order (Process sits between Segmentation
+    # and Analysis since the FIJI-style Process tools landed).
+    assert names[:7] == [
         "I/O",
         "Viewer",
         "Segmentation",
+        "Process",
         "Analysis",
         "FLIM",
         "Workflows",

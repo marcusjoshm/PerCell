@@ -39,6 +39,7 @@ The tools:
 | `percell-batch-measure` | Measure existing masks and export CSV files. |
 | `percell-batch-phasor` | Compute phasors and apply the wavelet filter. |
 | `percell-batch-phasor-masks` | Fit a phasor ellipse and write two lifetime masks per channel. |
+| `percell-batch-process` | Run a FIJI-style Process tool (or a short chain) and save the result as a new channel. See [Process](11-process.md). |
 | `percell-batch-rename` | Rename a channel, mask or segmentation across datasets. |
 | `percell-batch-threshold` | Run one thresholding round without review. |
 | `percell-batch-validate-puncta` | A development tool that scores puncta detectors against ground truth. |

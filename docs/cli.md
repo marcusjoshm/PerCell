@@ -1,8 +1,8 @@
 # Command-line Tools
 
-PerCell ships 15 headless console scripts: one imports multi-dimensional microscopy files into `.h5` datasets, and the rest run batch operations across `.h5` datasets. All of them install on `PATH` from `pip install -e .`. The pre-0.5 `percell4-*` names still work as aliases of the same tools and will be removed in a later release.
+PerCell ships 16 headless console scripts: one imports multi-dimensional microscopy files into `.h5` datasets, and the rest run batch operations across `.h5` datasets. All of them install on `PATH` from `pip install -e .`. The pre-0.5 `percell4-*` names still work as aliases of the same tools and will be removed in a later release.
 
-The twelve batch and inspection tools documented below share these conventions (the [two development harnesses](#development-harnesses) at the end of this page are dev-time tools and follow their own, noted there):
+The thirteen batch and inspection tools documented below share these conventions (the [two development harnesses](#development-harnesses) at the end of this page are dev-time tools and follow their own, noted there):
 
 - **Positional `paths`** accept one or more `.h5` files or directories. Directories are globbed non-recursively for `*.h5`.
 - **`--dry-run`** (where supported) classifies each dataset as a live run would but does not mutate files. Use it on destructive operations to audit what will change.
@@ -31,6 +31,7 @@ Every tool also runs as a module (`python -m percell4.interfaces.cli.<module>`),
 | `percell-inspect` | Print (or JSON-dump) each dataset's metadata, description, and layers. | [↓](#percell-inspect--print-dataset-metadata--layers) |
 | `percell-import` | Import multi-dimensional files (channels, z, time inside one file) through Bio-Formats. | [↓](#percell-import--import-multi-dimensional-files-and-ome-zarr-stores) |
 | `percell-batch-add-projection` | Add a max, mean or sum projection computed from a dataset's stored z-series. | [↓](#percell-batch-add-projection--add-a-projection-from-the-stored-z-series) |
+| `percell-batch-process` | Run a FIJI-style Process operation (or a short chain) and save the result as a new channel. | [↓](#percell-batch-process--fiji-style-process-operations-across-datasets) |
 | `percell-batch-validate-puncta` | **Dev harness.** Race puncta detectors against ground truth and lock a winner. | [↓](#percell-batch-validate-puncta--race-puncta-detectors-against-ground-truth) |
 | `percell-window-bakeoff` | **Dev harness.** Score auto-window-size finders against the SG-mask IoU oracle. | [↓](#percell-window-bakeoff--score-auto-window-size-finders-against-the-sg-mask-oracle) |
 
@@ -570,6 +571,72 @@ Example:
 percell-batch-add-projection /data/h5/ --projection mean
 ```
 
+## `percell-batch-process` — FIJI-style Process operations across datasets
+
+Runs any of the 69 FIJI-style Process operations — the tools of the launcher's **Process** tab (see the [manual](manual/11-process.md)) — or a short chain of them, on one channel (or mask) of each dataset. The result is saved as a **new channel** next to the original, in every stored projection; the original is never changed. The channel is named `<source> · <operation> <key params>` (for example `GFP · Gaussian Blur sigma=2`, or `GFP · Median radius=1 · Find Edges` for a chain) unless `--name` gives one, and the operation and every parameter, defaults included, are recorded in `/metadata` under `channel_provenance`, so `--from-record` can replay it on other datasets.
+
+`--op` repeats to build a chain: each step's output feeds the next. Each `--param NAME=VALUE` applies to the `--op` before it and is checked against that operation's parameter (so `true`/`false`, numbers and choices all work); unset parameters take FIJI's defaults. A kernel (Convolve) is given as rows separated by `;`, for example `--param "kernel=0 -1 0; -1 5 -1; 0 -1 0"`. 3D filters need a time-lapse dataset (they filter across time); on a single-timepoint dataset they are refused per dataset. `--list` prints every operation and `--describe KEY` one operation's parameters, defaults and ranges; `--help` lists the operation keys.
+
+An unknown operation, a bad parameter, a missing `--channel`/`--mask`, or a second image missing or not wanted is a usage error, reported before any dataset is opened. A dataset that lacks the source channel or mask, or already has a channel of the result's name, is reported as skipped and the batch continues. Exit codes: `0` at least one dataset gained the channel (and for `--list` / `--describe`), `1` none did, `2` usage error.
+
+```bash
+percell-batch-process PATHS ... (--channel NAME | --mask NAME) --op KEY [--param NAME=VALUE ...] [--op KEY ...]
+                      [--second-image NAME | --second-mask NAME] [--name NAME] [--verbose]
+percell-batch-process PATHS ... --from-record DATASET.h5:CHANNEL [--channel NAME]
+percell-batch-process --list
+percell-batch-process --describe KEY
+```
+
+| Option | Purpose |
+|---|---|
+| `paths` | `.h5` files or folders of them (not recursive). |
+| `--channel NAME` | The channel to process. |
+| `--mask NAME` | Process a mask instead of a channel; every pixel above zero is foreground. For the binary operations (`erode`, `fill_holes`, …). |
+| `--op KEY` | An operation to run (keys from `--list`). Repeat for a chain. |
+| `--param NAME=VALUE` | A parameter of the preceding `--op`. Repeat for several. |
+| `--second-image NAME` | The second channel, for `image_calculator`, `inverse_fft` and `custom_filter`. |
+| `--second-mask NAME` | Use a mask as the second image instead. |
+| `--name NAME` | Name of the new channel (default: generated from the source and the steps). |
+| `--from-record DATASET.h5:CHANNEL` | Replay the steps recorded for `CHANNEL` in `DATASET.h5`. The source and second image are as recorded unless `--channel` / `--mask` / `--second-image` / `--second-mask` is given. |
+| `--list` | List every operation, grouped as in FIJI's Process menu, with its description, and exit. |
+| `--describe KEY` | Print one operation's parameters, defaults and ranges, and exit. |
+| `--verbose`, `-v` | Enable DEBUG logging. |
+
+The operations, by group (keys as `--op` takes them):
+
+| Group | Operations |
+|---|---|
+| Process | `smooth`, `sharpen`, `find_edges`, `find_maxima`, `enhance_contrast`, `subtract_background`, `enhance_local_contrast`, `image_calculator` |
+| Noise | `add_noise`, `add_specified_noise`, `salt_and_pepper`, `despeckle`, `remove_outliers`, `remove_nans`, `rof_denoise` |
+| Filters | `convolve`, `gaussian_blur`, `median`, `mean`, `minimum`, `maximum`, `unsharp_mask`, `variance`, `top_hat`, `gaussian_blur_3d`, `median_3d`, `mean_3d`, `minimum_3d`, `maximum_3d`, `variance_3d`, `kuwahara` |
+| Binary | `make_binary`, `convert_to_mask`, `erode`, `dilate`, `open`, `close`, `binary_median`, `outline`, `fill_holes`, `skeletonize`, `distance_map`, `ultimate_points`, `watershed`, `voronoi` |
+| Math | `add`, `subtract`, `multiply`, `divide`, `and`, `or`, `xor`, `min`, `max`, `gamma`, `set`, `log`, `exp`, `square`, `square_root`, `reciprocal`, `nan_background`, `abs` |
+| FFT | `fft`, `inverse_fft`, `bandpass_filter`, `swap_quadrants`, `custom_filter` |
+| Morphology | `gray_morphology` |
+
+Examples:
+
+```bash
+# Blur the GFP channel of every dataset in a folder
+percell-batch-process /data/h5/ --channel GFP --op gaussian_blur --param sigma=2
+
+# A chain: median, then edges
+percell-batch-process a.h5 b.h5 --channel GFP --op median --param radius=1 --op find_edges
+
+# Subtract DAPI from GFP into a channel named GFP-DAPI
+percell-batch-process /data/h5/ --channel GFP --op image_calculator \
+    --param operation=subtract --second-image DAPI --name GFP-DAPI
+
+# Fill the holes in a mask (saved as a 0/255 channel)
+percell-batch-process /data/h5/ --mask cells --op fill_holes
+
+# Replay a channel made in one dataset on all the others
+percell-batch-process /data/h5/ --from-record ref.h5:"GFP · Subtract Background radius=50"
+
+# What does the bandpass filter take?
+percell-batch-process --describe bandpass_filter
+```
+
 ## Dataset descriptions
 
 Every `.h5` dataset can carry one free-text **description** — the sample, how it was prepared, the experimental condition, or anything else that makes the dataset recognisable weeks later. It is stored inside the file, so it survives copying and moving, and it is the answer to "which of these twelve dishes am I looking at?" when the filename no longer tells you.
@@ -584,7 +651,7 @@ Three surfaces read and write it:
 
 ## Development harnesses
 
-Two of the fifteen console scripts are **development and validation harnesses, not analysis commands**. They install on `PATH` alongside everything else — which is why they are documented here rather than left to be discovered by accident — but they answer method-development questions ("which detector should this project trust?", "what multiplier should the auto-window finder use?") rather than producing measurements for a paper. Nothing you would run over a folder of dishes on a Friday night.
+Two of the sixteen console scripts are **development and validation harnesses, not analysis commands**. They install on `PATH` alongside everything else — which is why they are documented here rather than left to be discovered by accident — but they answer method-development questions ("which detector should this project trust?", "what multiplier should the auto-window finder use?") rather than producing measurements for a paper. Nothing you would run over a folder of dishes on a Friday night.
 
 They exist because the choice of a detector and of a window-size heuristic are the two places where an ad-hoc decision would silently propagate into every downstream number. Turning both choices into a scored, reproducible race — against exhaustively hand-labeled ground truth in one case and an IoU oracle in the other — is what lets the project state a detector benchmark instead of an opinion. The puncta harness below is how that benchmark was produced (see `docs/methods/headless-puncta-thresholding.md`).
 

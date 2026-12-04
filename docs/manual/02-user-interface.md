@@ -22,7 +22,7 @@ The viewer, Data Plot, Cell Table and Phasor Plot are linked: selecting a cell i
 
 | # | Area | Description |
 |---|---|---|
-| 1 | Sidebar | Nine tabs: **I/O**, **Viewer**, **Segmentation**, **Analysis**, **FLIM**, **Workflows**, **Batch Tools**, **Data**, **Advanced**. Click a tab to show its panel. **I/O** is selected at start. |
+| 1 | Sidebar | Ten tabs: **I/O**, **Viewer**, **Segmentation**, **Process**, **Analysis**, **FLIM**, **Workflows**, **Batch Tools**, **Data**, **Advanced**. Click a tab to show its panel. **I/O** is selected at start. |
 | 2 | Panel | The tools of the selected tab, in titled groups. Long panels scroll. |
 | 3 | Status bar | Progress and result messages, for example `Loaded: sample.h5` or `Done: 212 cells (8 edge, 3 small removed)`. |
 
@@ -33,6 +33,7 @@ The tabs, and the chapter that describes each:
 | **I/O** | Create, open, add to, close and export datasets. | [3](03-datasets.md) |
 | **Viewer** | Open or hide the viewer; filter cells. | [4](04-viewer.md) |
 | **Segmentation** | Cellpose, tracking over time, label editing. | [5](05-segmentation.md) |
+| **Process** | FIJI-style filters and image processing; each result is saved as a new channel. | [11](11-process.md) |
 | **Analysis** | Thresholding, puncta detection, particle analysis, measurements. | [6](06-analysis.md) |
 | **FLIM** | Phasor analysis, filters, phasor segmentation, lifetime maps. | [7](07-flim.md) |
 | **Workflows** | Batch workflows and analyses over many datasets. | [8](08-workflows.md) |

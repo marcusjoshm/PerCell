@@ -28,6 +28,7 @@ Short step lists for the most common jobs are collected as [Quick guides](quick-
 8. [Workflows and analyses](08-workflows.md) — the batch workflows and analyses that run over many datasets.
 9. [Batch Tools](09-batch-tools.md) — run the `percell-*` command-line tools from inside PerCell.
 10. [Advanced settings](10-advanced.md) — the Cellpose device and the PyTorch environment.
+11. [Process](11-process.md) — FIJI-style filtering and image-processing tools; each result is saved as a new channel.
 11. [Glossary](glossary.md)
 
 ## Conventions
