@@ -33,10 +33,11 @@ def shared_reader() -> ImageReader:
     """The process's in-file reader, created on first use.
 
     A :class:`~percell4.adapters.routing_reader.RoutingReader`: OME-Zarr
-    stores are read natively, everything else through Bio-Formats. The
-    dialog probes with it and the import loop reads with it, so one JVM
-    child, started only for a non-Zarr file, serves the whole session. The
-    Bio-Formats reader closes its child at exit.
+    stores and OME-TIFF files are read natively, everything else through
+    Bio-Formats. The dialog probes with it and the import loop reads with
+    it, so one JVM child, started only for a file that needs Bio-Formats,
+    serves the whole session. The Bio-Formats reader closes its child at
+    exit.
     """
     global _SHARED_READER
     if _SHARED_READER is None:

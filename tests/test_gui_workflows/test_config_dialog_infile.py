@@ -111,3 +111,24 @@ def test_java_preflight_still_blocks_a_mix_with_a_bioformats_file(monkeypatch, t
     monkeypatch.setattr(cdlg, "_java_problem", lambda: "No working Java runtime was found.")
 
     assert cdlg._infile_preflight(pending) is not None
+
+
+def test_ome_tiff_entry_carries_its_stored_names_and_needs_no_java(monkeypatch, tmp_path):
+    from tests.fakes.ometiff_fixture import DAPI_GFP_MCHERRY, channel_stack, write_ome_tiff
+
+    path = write_ome_tiff(tmp_path / "cells.ome.tif", channel_stack(), "CYX", DAPI_GFP_MCHERRY)
+    source = ImportSource(
+        path=path, channel_indices=(0, 2), channel_names=DAPI_GFP_MCHERRY, output_name="cells",
+        series=SeriesProbe(index=0, size_c=3),
+    )
+    cfg = SimpleNamespace(
+        infile_scheme=ImportScheme(sources=(source,)), output_dir=None, creation_bin=1
+    )
+    (pending,) = cdlg._infile_pending_datasets(cfg)
+    monkeypatch.setattr(cdlg, "_java_problem", lambda: "No working Java runtime was found.")
+
+    assert pending.channel_names == ["DAPI", "mCherry"]
+    assert scheme_json.source_from_dict(pending.compress_plan["infile_source"]).channel_names == (
+        DAPI_GFP_MCHERRY
+    )
+    assert cdlg._infile_preflight([pending]) is None

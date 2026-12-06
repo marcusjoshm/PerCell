@@ -37,7 +37,7 @@ from percell4.domain.io.models import (
     TokenConfig,
     ZeroPadOffsetRule,
 )
-from percell4.domain.io.naming import channel_display_name
+from percell4.domain.io.naming import channel_display_name, infile_channel_names
 from percell4.domain.io.projections import (
     StorageChoice,
     method_for_projection,
@@ -1168,7 +1168,9 @@ def import_infile_dataset(
     ``(C, H, W)``, ``(T, H, W)`` or ``(T, C, H, W)`` float32. They are
     projected at full resolution and then binned by ``creation_bin``; z-series
     planes are binned one by one. Channel tokens are the file's channel
-    indices, named through ``channel_display_name``.
+    indices, named through ``channel_display_name``, unless the source
+    carries stored ``channel_names`` (an OME-TIFF's OME-XML names): then each
+    channel is stored under its own name (``infile_channel_names``).
 
     The file is written to a temporary path beside ``output_h5`` and moved
     into place only when complete, so cancel or failure leaves no dataset
@@ -1212,7 +1214,7 @@ def import_infile_dataset(
 
     choice = storage or StorageChoice.from_z_method(z_method)
     channels = tuple(source.channel_indices) or tuple(range(series.channel_count))
-    names = [channel_display_name(str(c)) for c in channels]
+    names = infile_channel_names(source.channel_names, channels)
     n_t = max(1, int(series.size_t))
     n_z = max(1, int(series.size_z))
     height = int(series.size_y) // creation_bin

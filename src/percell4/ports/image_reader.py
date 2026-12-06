@@ -3,8 +3,9 @@
 The in-file importer reads files whose channels, z-series, time points and
 series live inside one file. Implementations: Bio-Formats running in a
 separate process (``percell4.adapters.bioformats_reader``) and the native
-OME-Zarr reader (``percell4.adapters.omezarr_reader``), joined by
-``percell4.adapters.routing_reader``, which picks one per path. Tests use the
+OME-Zarr and OME-TIFF readers (``percell4.adapters.omezarr_reader``,
+``percell4.adapters.ometiff_reader``), joined by
+``percell4.adapters.routing_reader``, which picks one per source. Tests use the
 in-memory fake in ``tests/fakes/fake_image_reader.py``.
 
 Both calls take an ``is_cancelled`` callback and a per-result callback. An
@@ -45,8 +46,9 @@ class ImageReader(Protocol):
     """Reads in-file multi-dimensional microscopy data.
 
     Implementations: :class:`percell4.adapters.bioformats_reader.BioformatsReader`,
-    :class:`percell4.adapters.omezarr_reader.OmeZarrReader`, and
-    :class:`percell4.adapters.routing_reader.RoutingReader` over both.
+    :class:`percell4.adapters.omezarr_reader.OmeZarrReader`,
+    :class:`percell4.adapters.ometiff_reader.OmeTiffReader`, and
+    :class:`percell4.adapters.routing_reader.RoutingReader` over them.
     """
 
     def probe(

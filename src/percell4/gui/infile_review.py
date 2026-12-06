@@ -33,7 +33,7 @@ from percell4.domain.io.infile import (
     reassign_axes,
     with_z_method,
 )
-from percell4.domain.io.naming import channel_display_name
+from percell4.domain.io.naming import channel_display_name, infile_channel_names
 from percell4.domain.io.projections import StorageChoice
 
 COLUMNS = ("Import", "Dataset", "Source", "Dimensions", "Calibration", "Channels", "Axes",
@@ -73,7 +73,16 @@ def keep_text(source: ImportSource, storage: StorageChoice | None) -> str:
     return storage.label if storage is not None else "—"
 
 
-def channel_label(index: int, metadata_names: tuple[str, ...]) -> str:
+def channel_label(
+    index: int, metadata_names: tuple[str, ...], stored_names: tuple[str, ...] = ()
+) -> str:
+    """The channel's checkbox label: the name it will be stored under.
+
+    A source with stored names (an OME-TIFF) shows that name alone. Otherwise
+    the label is ``ch<index>``, with the metadata name after it as information.
+    """
+    if stored_names:
+        return infile_channel_names(stored_names, [index])[0]
     name = channel_display_name(str(index))
     if index < len(metadata_names) and metadata_names[index]:
         return f"{name} ({metadata_names[index]})"
@@ -273,7 +282,7 @@ class InfileReviewTable(QWidget):
         box_row.setContentsMargins(2, 0, 2, 0)
         boxes = []
         for c in range(n_channels):
-            box = QCheckBox(channel_label(c, names))
+            box = QCheckBox(channel_label(c, names, source.channel_names))
             box.setChecked(c in source.channel_indices)
             box.toggled.connect(lambda _checked, i=index: self._on_channel(i))
             box_row.addWidget(box)

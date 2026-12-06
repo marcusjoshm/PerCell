@@ -298,9 +298,10 @@ def _infile_pending_datasets(cfg: Any) -> list[_PendingDataset]:
 
     Each entry's plan carries exactly one serialized source plus the z
     method, so ``compress_one`` imports that source once. Channel names come
-    from the source's channel indices, the same way the importer names them.
+    from the source's stored names or channel indices, the same way the
+    importer names them.
     """
-    from percell4.domain.io.naming import channel_display_name
+    from percell4.domain.io.naming import infile_channel_names
     from percell4.domain.io.scheme_json import source_to_dict
 
     scheme = cfg.infile_scheme
@@ -315,7 +316,7 @@ def _infile_pending_datasets(cfg: Any) -> list[_PendingDataset]:
                 display_name=src.output_name,
                 source=DatasetSource.TIFF_PENDING,
                 h5_path=output,
-                channel_names=[channel_display_name(str(c)) for c in src.channel_indices],
+                channel_names=infile_channel_names(src.channel_names, src.channel_indices),
                 compress_plan={
                     "infile_source": source_to_dict(src),
                     "z_method": scheme.z_method,
@@ -345,14 +346,14 @@ def _java_problem() -> str | None:
 def _infile_preflight(pending: list[Any]) -> str | None:
     """A start-blocking message when Bio-Formats entries exist but Java is missing.
 
-    OME-Zarr sources are read natively and never need Java.
+    OME-Zarr and OME-TIFF sources are read natively and never need Java.
     """
-    from percell4.domain.io.infile import is_zarr_path
+    from percell4.adapters.routing_reader import needs_bioformats
 
     sources = [
         (getattr(pd, "compress_plan", None) or {}).get("infile_source") for pd in pending
     ]
-    if not any(src and not is_zarr_path(Path(src["path"])) for src in sources):
+    if not any(src and needs_bioformats(Path(src["path"])) for src in sources):
         return None
     problem = _java_problem()
     if problem is None:

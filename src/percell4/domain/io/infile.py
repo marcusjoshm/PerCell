@@ -28,6 +28,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from percell4.domain.io.models import DiscoveryMode
+from percell4.domain.io.naming import metadata_channel_names
 from percell4.domain.io.projections import StorageChoice
 from percell4.io.paths import drop_sidecars
 
@@ -58,6 +59,10 @@ REASON_POSSIBLE_T_AS_Z = "possible T stored as Z"
 REASON_ASSUMED_AXES = "axes assumed, no axis metadata in file (defaults to Z)"
 
 TIFF_SUFFIXES = frozenset({".tif", ".tiff", ".btf", ".tf2", ".tf8"})
+
+#: ``FileProbe.format_name`` of an OME-TIFF, from the native reader and from
+#: Bio-Formats alike. Its OME-XML channel names become the stored names.
+OME_TIFF_FORMAT = "OME-TIFF"
 
 #: Suffixes of an OME-Zarr store. A store is a directory; PerCell reads it
 #: natively, without Bio-Formats or Java.
@@ -223,12 +228,17 @@ class ImportSource:
     ``series`` is the raw probe and is never rewritten. ``axis_map`` holds
     the user's interpretation; :attr:`effective` applies it. A non-empty
     ``needs_confirmation`` keeps the source out of the import.
+
+    ``channel_names`` holds the stored channel names, one per file channel
+    index (not per selected channel). Empty, the default, stores the legacy
+    ``ch<index>`` names. An OME-TIFF source carries its OME-XML names here.
     """
 
     path: Path
     series_index: int = 0
     axis_map: AxisMap = field(default_factory=AxisMap)
     channel_indices: tuple[int, ...] = ()
+    channel_names: tuple[str, ...] = ()
     output_name: str = ""
     expected_size: int | None = None
     expected_mtime_ns: int | None = None
@@ -555,7 +565,9 @@ def suggest_scheme(probes: Iterable[FileProbe], z_method: str = "mip") -> Import
     Each series of each readable, single-file probe becomes one source. A
     file with one series keeps its stem as the output name; several series
     are named ``<stem>_s<NN>``. Channel tokens are the channel indices
-    (KTD8). Ambiguous axes and channel-count outliers are flagged.
+    (KTD8), except for an OME-TIFF: each OME channel is stored under its
+    OME-XML name (``C<index>`` when the name is missing, made unique when
+    repeated). Ambiguous axes and channel-count outliers are flagged.
     """
     if z_method not in Z_METHODS:
         raise ValueError(f"unknown z method {z_method!r}, expected one of {Z_METHODS}")
@@ -582,6 +594,11 @@ def suggest_scheme(probes: Iterable[FileProbe], z_method: str = "mip") -> Import
                     path=probe.path,
                     series_index=series.index,
                     channel_indices=tuple(range(series.channel_count)),
+                    channel_names=(
+                        metadata_channel_names(series.channel_names, series.channel_count)
+                        if probe.format_name == OME_TIFF_FORMAT
+                        else ()
+                    ),
                     output_name=f"{stem}_s{series.index:02d}" if multi else stem,
                     expected_size=probe.size_bytes,
                     expected_mtime_ns=probe.mtime_ns,

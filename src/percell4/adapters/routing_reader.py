@@ -1,10 +1,12 @@
-"""Routes in-file reads by source: OME-Zarr stores natively, everything else to Bio-Formats.
+"""Routes in-file reads by source: OME-Zarr and OME-TIFF natively, the rest to Bio-Formats.
 
 Implements :class:`percell4.ports.image_reader.ImageReader`. The Bio-Formats
-reader, and with it the JVM child, is built only when a non-Zarr path shows
-up, so a selection of Zarr stores never needs Java.
+reader, and with it the JVM child, is built only when a path that needs it
+shows up, so a selection of Zarr stores and OME-TIFF files never needs Java.
 
-Routing is by path alone (:func:`percell4.domain.io.infile.is_zarr_path`).
+Routing is by the source itself: a Zarr store by its path
+(:func:`percell4.domain.io.infile.is_zarr_path`), an OME-TIFF by the OME-XML
+in its TIFF header (:func:`percell4.adapters.ometiff_reader.is_ome_tiff`).
 The scheme file records each source's path, so a replayed scheme routes the
 same way without any reader field.
 """
@@ -15,6 +17,7 @@ from collections.abc import Callable, Iterator, Sequence
 from itertools import groupby
 from pathlib import Path
 
+from percell4.adapters.ometiff_reader import OmeTiffReader, is_ome_tiff
 from percell4.adapters.omezarr_reader import OmeZarrReader, _never_cancelled
 from percell4.domain.io.infile import FileProbe, ImportSource, is_zarr_path
 from percell4.ports.image_reader import (
@@ -26,6 +29,25 @@ from percell4.ports.image_reader import (
     RawPlane,
 )
 
+ZARR = "zarr"
+OME_TIFF = "ome-tiff"
+BIOFORMATS = "bioformats"
+
+
+def reader_kind(path: str | Path) -> str:
+    """Which reader serves ``path``: :data:`ZARR`, :data:`OME_TIFF` or :data:`BIOFORMATS`."""
+    path = Path(path)
+    if is_zarr_path(path):
+        return ZARR
+    if is_ome_tiff(path):
+        return OME_TIFF
+    return BIOFORMATS
+
+
+def needs_bioformats(path: str | Path) -> bool:
+    """True if reading ``path`` needs Bio-Formats, and so Java."""
+    return reader_kind(path) == BIOFORMATS
+
 
 def _bioformats_reader() -> ImageReader:
     """The real Bio-Formats reader. Seam for tests."""
@@ -35,16 +57,18 @@ def _bioformats_reader() -> ImageReader:
 
 
 class RoutingReader:
-    """One reader for a mixed selection: Zarr stores and Bio-Formats files."""
+    """One reader for a mixed selection: Zarr stores, OME-TIFFs and Bio-Formats files."""
 
     def __init__(
         self,
         bioformats_factory: Callable[[], ImageReader] | None = None,
         zarr_reader: ImageReader | None = None,
+        ometiff_reader: ImageReader | None = None,
     ) -> None:
         self._bioformats_factory = bioformats_factory
         self._bioformats: ImageReader | None = None
         self._zarr = zarr_reader or OmeZarrReader()
+        self._ometiff = ometiff_reader or OmeTiffReader()
 
     def _bioformats_reader(self) -> ImageReader:
         if self._bioformats is None:
@@ -53,7 +77,14 @@ class RoutingReader:
         return self._bioformats
 
     def _for(self, path: Path) -> ImageReader:
-        return self._zarr if is_zarr_path(path) else self._bioformats_reader()
+        return self._reader(reader_kind(path))
+
+    def _reader(self, kind: str) -> ImageReader:
+        if kind == ZARR:
+            return self._zarr
+        if kind == OME_TIFF:
+            return self._ometiff
+        return self._bioformats_reader()
 
     def probe(
         self,
@@ -68,11 +99,11 @@ class RoutingReader:
         """
         cancelled = is_cancelled or _never_cancelled
         out: list[FileProbe] = []
-        for zarr, run in groupby((Path(p) for p in paths), key=is_zarr_path):
+        for kind, run in groupby((Path(p) for p in paths), key=reader_kind):
             if cancelled():
                 break
             batch = list(run)
-            reader = self._zarr if zarr else self._bioformats_reader()
+            reader = self._reader(kind)
             records = reader.probe(batch, on_file, cancelled)
             out.extend(records)
             if len(records) < len(batch):
@@ -103,5 +134,6 @@ class RoutingReader:
     def close(self) -> None:
         """Close the readers that were built."""
         self._zarr.close()
+        self._ometiff.close()
         if self._bioformats is not None:
             self._bioformats.close()
