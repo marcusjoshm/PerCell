@@ -291,7 +291,7 @@ def test_reader_satisfies_the_port():
 
 
 def test_series_axes_shape_works_without_get_axes():
-    """Older tifffile releases have no get_axes/get_shape (Joshua, 2026-12-05)."""
+    """tifffile 2026.11.26 has no get_axes/get_shape (Joshua, 2026-12-05)."""
     from types import SimpleNamespace
 
     from percell4.adapters.ometiff_reader import series_axes_shape

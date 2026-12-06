@@ -73,11 +73,11 @@ def is_ome_tiff(path: str | Path) -> bool:
 def series_axes_shape(series: Any) -> tuple[str, tuple[int, ...]]:
     """A series' unsqueezed axes and shape, on any tifffile version.
 
-    ``get_axes(False)`` / ``get_shape(False)`` are the modern calls. Older
-    tifffile releases lack them; there the private ``_axes_expanded`` /
-    ``_shape_expanded`` hold the same thing, and failing those the squeezed
-    ``axes`` / ``shape`` still work, because size-one axes change nothing
-    downstream.
+    ``get_axes(False)`` / ``get_shape(False)`` give them up to tifffile
+    2026.3; tifffile 2026.11.26 removed both (and ``_axes_expanded``). The
+    private ``_axes_expanded`` / ``_shape_expanded`` are tried next, and
+    failing those the squeezed ``axes`` / ``shape`` still work, because
+    size-one axes change nothing downstream.
     """
     if hasattr(series, "get_axes") and hasattr(series, "get_shape"):
         axes, shape = series.get_axes(False), series.get_shape(False)
