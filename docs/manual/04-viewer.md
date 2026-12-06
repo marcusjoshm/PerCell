@@ -14,6 +14,7 @@ The viewer shows the open dataset: every channel, segmentation and mask as a lay
 
 - **Open Viewer** — Show the viewer window. It also opens when you open a dataset.
 - **Hide Viewer** — Hide it without closing the dataset.
+- **Show All Layers** / **Hide All Layers** — Turn every layer in the viewer on or off at once. Hiding removes nothing.
 
 #### Cell Filter
 

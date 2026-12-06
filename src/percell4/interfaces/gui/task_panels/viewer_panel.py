@@ -87,6 +87,17 @@ class ViewerPanel(QWidget):
         btn_hide.clicked.connect(self._on_hide_viewer)
         layout.addWidget(btn_hide)
 
+        layers_row = QHBoxLayout()
+        btn_show_all = QPushButton("Show All Layers")
+        btn_show_all.setToolTip("Make every layer in the viewer visible.")
+        btn_show_all.clicked.connect(lambda: self._set_all_layers_visible(True))
+        layers_row.addWidget(btn_show_all)
+        btn_hide_all = QPushButton("Hide All Layers")
+        btn_hide_all.setToolTip("Hide every layer in the viewer; nothing is removed.")
+        btn_hide_all.clicked.connect(lambda: self._set_all_layers_visible(False))
+        layers_row.addWidget(btn_hide_all)
+        layout.addLayout(layers_row)
+
         self._contrast_btn = QPushButton("Contrast Histogram")
         self._contrast_btn.setCheckable(True)
         self._contrast_btn.setToolTip(
@@ -151,6 +162,16 @@ class ViewerPanel(QWidget):
         win = self._get_viewer_window()
         if win is not None:
             win.hide()
+
+    def _set_all_layers_visible(self, visible: bool) -> None:
+        """Show or hide every layer in the viewer. No-op when never opened."""
+        win = self._get_viewer_window()
+        viewer = getattr(win, "viewer", None)
+        if viewer is None:
+            self._show_status("Open the viewer first")
+            return
+        for layer in list(viewer.layers):
+            layer.visible = visible
 
     def _on_contrast_toggled(self, checked: bool) -> None:
         win = self._get_viewer_window()

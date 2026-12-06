@@ -184,3 +184,32 @@ def test_filter_label_singular_when_one_filtered_cell(qtbot) -> None:
     model.state_changed.emit(_Change(filter=True))
 
     assert panel._filter_status_label.text() == "Showing 1 filtered cell"
+
+
+class _Layer:
+    def __init__(self, visible: bool) -> None:
+        self.visible = visible
+
+
+class _LayerViewerWindow(_FakeViewer):
+    def __init__(self, layers) -> None:
+        super().__init__()
+        self.viewer = type("V", (), {"layers": layers})()
+
+
+def test_show_and_hide_all_layers(qtbot) -> None:
+    layers = [_Layer(True), _Layer(False), _Layer(True)]
+    panel = _make(viewer=_LayerViewerWindow(layers))
+    qtbot.addWidget(panel)
+    _button(panel, "Hide All Layers").click()
+    assert [layer.visible for layer in layers] == [False, False, False]
+    _button(panel, "Show All Layers").click()
+    assert [layer.visible for layer in layers] == [True, True, True]
+
+
+def test_layer_buttons_without_a_viewer_report_status(qtbot) -> None:
+    messages: list = []
+    panel = _make(viewer=None, status=messages)
+    qtbot.addWidget(panel)
+    _button(panel, "Hide All Layers").click()
+    assert messages == ["Open the viewer first"]
