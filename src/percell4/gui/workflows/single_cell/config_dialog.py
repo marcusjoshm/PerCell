@@ -316,7 +316,7 @@ def _infile_pending_datasets(cfg: Any) -> list[_PendingDataset]:
                 display_name=src.output_name,
                 source=DatasetSource.TIFF_PENDING,
                 h5_path=output,
-                channel_names=infile_channel_names(src.channel_names, src.channel_indices),
+                channel_names=infile_channel_names(src.stored_channel_names, src.channel_indices),
                 compress_plan={
                     "infile_source": source_to_dict(src),
                     "z_method": scheme.z_method,

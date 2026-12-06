@@ -1214,7 +1214,7 @@ def import_infile_dataset(
 
     choice = storage or StorageChoice.from_z_method(z_method)
     channels = tuple(source.channel_indices) or tuple(range(series.channel_count))
-    names = infile_channel_names(source.channel_names, channels)
+    names = infile_channel_names(source.stored_channel_names, channels)
     n_t = max(1, int(series.size_t))
     n_z = max(1, int(series.size_z))
     height = int(series.size_y) // creation_bin

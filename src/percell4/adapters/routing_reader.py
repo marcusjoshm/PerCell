@@ -1,12 +1,16 @@
-"""Routes in-file reads by source: OME-Zarr and OME-TIFF natively, the rest to Bio-Formats.
+"""Routes in-file reads by source: OME-Zarr and TIFF natively, the rest to Bio-Formats.
 
 Implements :class:`percell4.ports.image_reader.ImageReader`. The Bio-Formats
 reader, and with it the JVM child, is built only when a path that needs it
-shows up, so a selection of Zarr stores and OME-TIFF files never needs Java.
+shows up, so a selection of Zarr stores, OME-TIFF files and plain multipage
+TIFFs never needs Java.
 
 Routing is by the source itself: a Zarr store by its path
 (:func:`percell4.domain.io.infile.is_zarr_path`), an OME-TIFF by the OME-XML
-in its TIFF header (:func:`percell4.adapters.ometiff_reader.is_ome_tiff`).
+in its TIFF header (:func:`percell4.adapters.ometiff_reader.is_ome_tiff`), a
+plain TIFF by tifffile reading it as one plain series
+(:func:`percell4.adapters.ometiff_reader.is_plain_tiff`). ImageJ and other
+TIFF flavours go to Bio-Formats.
 The scheme file records each source's path, so a replayed scheme routes the
 same way without any reader field.
 """
@@ -17,7 +21,12 @@ from collections.abc import Callable, Iterator, Sequence
 from itertools import groupby
 from pathlib import Path
 
-from percell4.adapters.ometiff_reader import OmeTiffReader, is_ome_tiff
+from percell4.adapters.ometiff_reader import (
+    OmeTiffReader,
+    PlainTiffReader,
+    is_ome_tiff,
+    is_plain_tiff,
+)
 from percell4.adapters.omezarr_reader import OmeZarrReader, _never_cancelled
 from percell4.domain.io.infile import FileProbe, ImportSource, is_zarr_path
 from percell4.ports.image_reader import (
@@ -31,16 +40,20 @@ from percell4.ports.image_reader import (
 
 ZARR = "zarr"
 OME_TIFF = "ome-tiff"
+PLAIN_TIFF = "plain-tiff"
 BIOFORMATS = "bioformats"
 
 
 def reader_kind(path: str | Path) -> str:
-    """Which reader serves ``path``: :data:`ZARR`, :data:`OME_TIFF` or :data:`BIOFORMATS`."""
+    """Which reader serves ``path``: :data:`ZARR`, :data:`OME_TIFF`,
+    :data:`PLAIN_TIFF` or :data:`BIOFORMATS`."""
     path = Path(path)
     if is_zarr_path(path):
         return ZARR
     if is_ome_tiff(path):
         return OME_TIFF
+    if is_plain_tiff(path):
+        return PLAIN_TIFF
     return BIOFORMATS
 
 
@@ -57,18 +70,21 @@ def _bioformats_reader() -> ImageReader:
 
 
 class RoutingReader:
-    """One reader for a mixed selection: Zarr stores, OME-TIFFs and Bio-Formats files."""
+    """One reader for a mixed selection: Zarr stores, OME-TIFFs, plain TIFFs and
+    Bio-Formats files."""
 
     def __init__(
         self,
         bioformats_factory: Callable[[], ImageReader] | None = None,
         zarr_reader: ImageReader | None = None,
         ometiff_reader: ImageReader | None = None,
+        plain_tiff_reader: ImageReader | None = None,
     ) -> None:
         self._bioformats_factory = bioformats_factory
         self._bioformats: ImageReader | None = None
         self._zarr = zarr_reader or OmeZarrReader()
         self._ometiff = ometiff_reader or OmeTiffReader()
+        self._plain_tiff = plain_tiff_reader or PlainTiffReader()
 
     def _bioformats_reader(self) -> ImageReader:
         if self._bioformats is None:
@@ -84,6 +100,8 @@ class RoutingReader:
             return self._zarr
         if kind == OME_TIFF:
             return self._ometiff
+        if kind == PLAIN_TIFF:
+            return self._plain_tiff
         return self._bioformats_reader()
 
     def probe(
@@ -135,5 +153,6 @@ class RoutingReader:
         """Close the readers that were built."""
         self._zarr.close()
         self._ometiff.close()
+        self._plain_tiff.close()
         if self._bioformats is not None:
             self._bioformats.close()

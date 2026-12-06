@@ -26,6 +26,7 @@ import numpy as np
 from percell4.domain.io.infile import (
     AXIS_METADATA,
     Z_METHODS,
+    AxisMap,
     FileProbe,
     ImportSource,
     SeriesProbe,
@@ -79,6 +80,23 @@ def probe_for(
         series=(series,),
         used_files=(path,),
     )
+
+
+def apply_axes(array: np.ndarray, axis_map: AxisMap) -> np.ndarray:
+    """``array`` (T, C, Z, Y, X) rearranged under ``axis_map``, as a reference.
+
+    Each file axis moves to its role; an axis read as channels is split into
+    one channel per plane, each file channel's planes together.
+    """
+    if axis_map.is_identity:
+        return array
+    a = np.asarray(array)[:, :, :, None]  # T, C, Z, 1, Y, X
+    dims = {"T": 0, "Z": 2}
+    role_dim = {axis_map.t: dims["T"], axis_map.z: dims["Z"]}
+    t_dim, k_dim, z_dim = (role_dim.get(r, 3) for r in ("T", "C", "Z"))
+    out = a.transpose(t_dim, 1, k_dim, z_dim, 4, 5)  # T', C, K, Z', Y, X
+    n_t, n_c, n_k, n_z, h, w = out.shape
+    return out.reshape(n_t, n_c * n_k, n_z, h, w)
 
 
 def project(stack: np.ndarray, z_method: str) -> np.ndarray:
@@ -138,9 +156,7 @@ class FakeImageReader:
         key = (Path(source.path), source.series_index)
         if key not in self._arrays:
             raise KeyError(f"fake reader has no array for {key}")
-        array = self._arrays[key]  # T, C, Z, Y, X
-        if not source.axis_map.is_identity:
-            array = array.transpose(2, 1, 0, 3, 4)
+        array = apply_axes(self._arrays[key], source.axis_map)  # T, C, Z, Y, X
         channels = source.channel_indices or tuple(range(array.shape[1]))
         return self._iterate(array, channels, z_method, on_plane, is_cancelled)
 
@@ -159,10 +175,7 @@ class FakeImageReader:
         key = (Path(source.path), source.series_index)
         if key not in self._arrays:
             raise KeyError(f"fake reader has no array for {key}")
-        array = self._arrays[key]  # T, C, Z, Y, X
-        if not source.axis_map.is_identity:
-            array = array.transpose(2, 1, 0, 3, 4)
-        return array
+        return apply_axes(self._arrays[key], source.axis_map)  # T, C, Z, Y, X
 
     def read_planes(
         self,
