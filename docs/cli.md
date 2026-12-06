@@ -29,7 +29,7 @@ Every tool also runs as a module (`python -m percell4.interfaces.cli.<module>`),
 | `percell-batch-threshold` | Run one thresholding round and write `/masks` + `/groups` back. | [↓](#percell-batch-threshold--headless-grouped-thresholding) |
 | `percell-batch-measure` | Measure existing masks and export a timestamped run folder of CSVs. | [↓](#percell-batch-measure--measure--particle-analysis--csv-export) |
 | `percell-inspect` | Print (or JSON-dump) each dataset's metadata, description, and layers. | [↓](#percell-inspect--print-dataset-metadata--layers) |
-| `percell-import` | Import multi-dimensional files (channels, z, time inside one file) through Bio-Formats. | [↓](#percell-import--import-multi-dimensional-files-and-ome-zarr-stores) |
+| `percell-import` | Import multi-dimensional files (channels, z, time inside one file): OME-TIFF and OME-Zarr natively, other formats through Bio-Formats. | [↓](#percell-import--import-multi-dimensional-files-and-ome-zarr-stores) |
 | `percell-batch-add-projection` | Add a max, mean or sum projection computed from a dataset's stored z-series. | [↓](#percell-batch-add-projection--add-a-projection-from-the-stored-z-series) |
 | `percell-batch-process` | Run a FIJI-style Process operation (or a short chain) and save the result as a new channel. | [↓](#percell-batch-process--fiji-style-process-operations-across-datasets) |
 | `percell-batch-validate-puncta` | **Dev harness.** Race puncta detectors against ground truth and lock a winner. | [↓](#percell-batch-validate-puncta--race-puncta-detectors-against-ground-truth) |
@@ -506,6 +506,8 @@ It scans the same way as the **In-file** mode of the import dialog: it reads fil
 
 `--scan-only --scheme-out scheme.json` writes the suggested scheme to an editable JSON file; `--scheme scheme.json` imports exactly the sources it lists. A source whose axes are ambiguous (for example a stack with no z-spacing, which may be a time series) carries a `needs_confirmation` reason and blocks the import with exit `2` until the scheme confirms it — set `needs_confirmation` to `""`, or fix its `axis_map`.
 
+**OME-TIFF.** A TIFF whose header carries OME-XML (usually named `.ome.tif` or `.ome.tiff`, but any `.tif` name works) is read natively with tifffile, without Java or Bio-Formats. Each OME channel becomes its own channel in the dataset, named from the OME-XML `Channel` name: a `CYX` stack with channels `DAPI`, `GFP` and `mCherry` imports as three channels with those names. A channel without a name is stored as `C0`, `C1`, … by its index, and a repeated name gets `_2`, `_3`, …. Z and time axes are handled as for any in-file source, RGB samples become three channels, and each OME `Image` is one series. The scan prints the names, and the scheme file lists them under the source's `channel_names`; edit them there to store other names on replay. A multi-file OME-TIFF (planes spread over several files) is listed as excluded. Plain and ImageJ TIFFs are not OME-TIFF: they still go through Bio-Formats and keep `ch0`, `ch1`, … names.
+
 **OME-Zarr.** A `.zarr` or `.ome.zarr` folder is one source, given directly or found inside a scanned folder. PerCell reads it natively, without Java or Bio-Formats, and imports only the full-resolution level; the smaller pyramid levels are ignored. It reads Zarr v2 stores with OME-NGFF 0.4 metadata: single images and bioformats2raw stores with several series (as the IDR publishes). Pixel sizes come from the store's scale metadata and are left unset when the unit is missing. The store's channel names are shown in the scan but not applied; channels are stored as `ch0`, `ch1`, …. Zarr v3 / OME-NGFF 0.5 stores, HCS plates, remote (`https://`, S3) stores, and arrays with Zarr filters or other codecs than Blosc, Zstd, zlib, gzip and LZ4 are listed as excluded with a reason.
 
 Every other in-file format goes through Bio-Formats, which needs Java. PerCell never downloads anything unless you pass `--provision-java`, which fetches a Java runtime and the Bio-Formats jar into PerCell's per-user cache (see [installation](installation.md)). Exit codes: `0` done, `1` Java unavailable, an import failed or an output exists without `--overwrite`, `2` usage error, nothing importable, or a source needs confirmation.
@@ -541,6 +543,9 @@ percell-import --scheme scheme.json --output-dir /data/h5/
 
 # First run on a machine without Java
 percell-import stack_01.tif --output-dir /data/h5/ --provision-java
+
+# An OME-TIFF channel stack: one named channel per OME channel, no Java needed
+percell-import cells.ome.tif --output-dir /data/h5/
 
 # An OME-Zarr store from the IDR: no Java needed
 percell-import /data/idr0168/cell_01.zarr --output-dir /data/h5/ --keep max,zseries

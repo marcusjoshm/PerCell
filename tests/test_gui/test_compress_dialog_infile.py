@@ -384,3 +384,77 @@ def test_zarr_v3_store_shows_its_reason(tmp_path, make_dialog):
     reasons = {e.path.name: e.reason for e in dlg._review.scheme().excluded}
     assert "Zarr v3" in reasons["new.zarr"]
     assert [s.path.name for s in dlg._review.importable_sources()] == ["old.zarr"]
+
+
+# ── OME-TIFF: read natively, one named channel per OME channel ────────
+
+
+def _refuse_java_for_ome_tiff(_parent):
+    raise AssertionError("an OME-TIFF selection must not ask for Java")
+
+
+def test_ome_tiff_channel_stack_imports_as_named_channels_without_java(
+    tmp_path, make_dialog, monkeypatch
+):
+    from tests.fakes.ometiff_fixture import DAPI_GFP_MCHERRY, channel_stack, write_ome_tiff
+
+    from percell4.domain.io.models import CompressConfig
+    from percell4.interfaces.gui import main_window as mw
+
+    data = channel_stack()
+    path = write_ome_tiff(tmp_path / "cells.ome.tif", data, "CYX", DAPI_GFP_MCHERRY)
+    dlg = make_dialog(java_ready=False)
+    dlg._java_setup = _refuse_java_for_ome_tiff
+    dlg._reader_factory = _zarr_reader  # RoutingReader whose Bio-Formats factory raises
+
+    _select_files(dlg, monkeypatch, [path])
+
+    # The mode the scanner suggests is the one that splits the channels.
+    assert dlg._discovery_combo.currentIndex() == cd._INFILE_INDEX
+    assert "Suggested: In-file" in dlg._suggestion_label.text()
+    (source,) = dlg._review.importable_sources()
+    assert source.channel_names == DAPI_GFP_MCHERRY
+    labels = [box.text() for box in dlg._review.channel_boxes[0]]
+    assert labels == ["DAPI", "GFP", "mCherry"]
+    assert dlg._btn_compress.isEnabled()
+
+    outdir = tmp_path / "out"
+    outdir.mkdir()
+    config = CompressConfig(**{**dlg.compress_config.__dict__, "output_dir": outdir})
+    monkeypatch.setattr(mw, "message_box", lambda *a, **k: None)
+
+    class FakeProgress:
+        def setMinimumDuration(self, _ms): ...
+        def setLabelText(self, _text): ...
+        def setValue(self, _v): ...
+        def close(self): ...
+        def wasCanceled(self): return False
+
+    monkeypatch.setattr(mw, "progress_dialog", lambda *a, **k: FakeProgress())
+
+    class Host:
+        def statusBar(self):
+            class Bar:
+                def showMessage(self, msg): Host.message = msg
+            return Bar()
+
+    mw.LauncherWindow._run_infile_import(Host(), config, reader=_zarr_reader())
+
+    store = DatasetStore(outdir / "cells.h5")
+    assert list(store.metadata["channel_names"]) == ["DAPI", "GFP", "mCherry"]
+    intensity = store.read_array("intensity")
+    assert intensity.shape == (3, 8, 10)
+    for c in range(3):
+        np.testing.assert_array_equal(intensity[c], data[c].astype(np.float32))
+
+
+def test_imagej_hyperstack_still_asks_for_java(tmp_path, make_dialog, monkeypatch):
+    path = _hyperstack(tmp_path / "s.tif", _stack())
+    asked = []
+    dlg = make_dialog(java_ready=False)
+    dlg._java_setup = lambda _parent: asked.append(1) or False
+
+    _select_files(dlg, monkeypatch, [path])
+
+    assert asked == [1]
+    assert dlg._review.status_text(0) == "needs Java"

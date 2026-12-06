@@ -79,18 +79,27 @@ def _series_to_dict(s: SeriesProbe) -> dict[str, Any]:
 
 
 def _source_to_dict(src: ImportSource) -> dict[str, Any]:
-    return {
+    """One source. ``channel_names`` is written only when the source stores
+    names, so a source without them encodes exactly as before."""
+    data: dict[str, Any] = {
         "path": str(src.path),
         "series_index": src.series_index,
         "axis_map": {"Z": src.axis_map.z, "T": src.axis_map.t},
         "channel_indices": list(src.channel_indices),
-        "output_name": src.output_name,
-        "expected_size": src.expected_size,
-        "expected_mtime_ns": src.expected_mtime_ns,
-        "needs_confirmation": src.needs_confirmation,
-        "included": src.included,
-        "series": None if src.series is None else _series_to_dict(src.series),
     }
+    if src.channel_names:
+        data["channel_names"] = list(src.channel_names)
+    data.update(
+        {
+            "output_name": src.output_name,
+            "expected_size": src.expected_size,
+            "expected_mtime_ns": src.expected_mtime_ns,
+            "needs_confirmation": src.needs_confirmation,
+            "included": src.included,
+            "series": None if src.series is None else _series_to_dict(src.series),
+        }
+    )
+    return data
 
 
 def to_dict(scheme: ImportScheme) -> dict[str, Any]:
@@ -163,6 +172,7 @@ def _source_from_dict(d: dict[str, Any]) -> ImportSource:
         series_index=int(d.get("series_index", 0)),
         axis_map=AxisMap(z=str(axes.get("Z", "Z")), t=str(axes.get("T", "T"))),
         channel_indices=tuple(int(i) for i in d.get("channel_indices", ())),
+        channel_names=tuple(str(n) for n in d.get("channel_names", ())),
         output_name=validate_output_name(d.get("output_name", "")),
         expected_size=_optional_int(d.get("expected_size")),
         expected_mtime_ns=_optional_int(d.get("expected_mtime_ns")),

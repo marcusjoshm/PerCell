@@ -127,6 +127,16 @@ class OmeZarrReadError(PercellError):
     """
 
 
+class OmeTiffReadError(PercellError):
+    """The native OME-TIFF reader could not read the pixel data of a file.
+
+    Raised while reading planes: a file that no longer parses as OME-TIFF,
+    lacks the series, or has a page that fails to decode. The message names
+    the file. Probing never raises this; a file that cannot be probed gets
+    an error on its record.
+    """
+
+
 class ImportCancelledError(PercellError):
     """The user cancelled an in-file import before it finished.
 

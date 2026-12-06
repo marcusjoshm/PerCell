@@ -301,3 +301,51 @@ def test_zarr_scheme_replays_through_the_zarr_reader(tmp_path, no_bioformats):
     assert cli.main(["--scheme", str(scheme_path), "--output-dir", str(outdir)]) == 0
     got = DatasetStore(outdir / "cells.h5").read_array("projections/max")
     np.testing.assert_array_equal(got, data[0].max(axis=1).astype(np.float32))
+
+
+# ── OME-TIFF: channels split and named natively, no Java ──────────────
+
+
+def _ome_tiff_folder(tmp_path):
+    from tests.fakes.ometiff_fixture import DAPI_GFP_MCHERRY, channel_stack, write_ome_tiff
+
+    src = tmp_path / "raw"
+    src.mkdir()
+    data = channel_stack()
+    write_ome_tiff(src / "cells.ome.tif", data, "CYX", DAPI_GFP_MCHERRY)
+    return src, data
+
+
+def test_ome_tiff_imports_as_named_channels_without_java(tmp_path, no_bioformats, capsys):
+    src, data = _ome_tiff_folder(tmp_path)
+    outdir = tmp_path / "out"
+
+    rc = cli.main([str(src), "--output-dir", str(outdir)])
+
+    assert rc == 0
+    assert "[DAPI, GFP, mCherry]" in capsys.readouterr().out
+    store = DatasetStore(outdir / "cells.h5")
+    assert list(store.metadata["channel_names"]) == ["DAPI", "GFP", "mCherry"]
+    intensity = store.read_array("intensity")
+    assert intensity.shape == (3, 8, 10)
+    for c in range(3):
+        np.testing.assert_array_equal(intensity[c], data[c].astype(np.float32))
+
+
+def test_ome_tiff_scheme_carries_names_and_replays_an_edit(tmp_path, no_bioformats):
+    src, data = _ome_tiff_folder(tmp_path)
+    scheme_path = tmp_path / "s.json"
+    assert cli.main([str(src), "--scan-only", "--scheme-out", str(scheme_path)]) == 0
+    record = json.loads(scheme_path.read_text())
+    (source,) = record["sources"]
+    assert source["channel_names"] == ["DAPI", "GFP", "mCherry"]
+
+    source["channel_names"][1] = "EGFP"
+    source["channel_indices"] = [1, 2]
+    scheme_path.write_text(json.dumps(record))
+    outdir = tmp_path / "out"
+    assert cli.main(["--scheme", str(scheme_path), "--output-dir", str(outdir)]) == 0
+
+    store = DatasetStore(outdir / "cells.h5")
+    assert list(store.metadata["channel_names"]) == ["EGFP", "mCherry"]
+    np.testing.assert_array_equal(store.read_array("intensity")[0], data[1])

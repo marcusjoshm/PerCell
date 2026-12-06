@@ -1,4 +1,4 @@
-"""CLI: import multi-dimensional microscopy files through Bio-Formats.
+"""CLI: import multi-dimensional microscopy files (OME-TIFF, OME-Zarr, Bio-Formats).
 
 Headless front-end for the in-file import. It scans files or directories
 the same way the import dialog does, prints the suggested scheme, and
@@ -17,8 +17,10 @@ Subdirectory mode of the import dialog. A source whose axes are ambiguous
 file confirms it: set its ``needs_confirmation`` to ``""`` or fix its
 ``axis_map``.
 
-Java and Bio-Formats are never downloaded unless ``--provision-java`` is
-given.
+OME-TIFF files and OME-Zarr stores are read natively, without Java. An
+OME-TIFF imports one channel per OME channel, named from its OME-XML. Other
+formats go through Bio-Formats. Java and Bio-Formats are never downloaded
+unless ``--provision-java`` is given.
 
 Exit codes:
     0 -- the scan or import finished
@@ -51,9 +53,9 @@ from percell4.domain.io.projections import StorageChoice
 
 
 def _make_reader():
-    """The real in-file reader: OME-Zarr natively, the rest through Bio-Formats.
+    """The real in-file reader: OME-Zarr and OME-TIFF natively, the rest through Bio-Formats.
 
-    Seam for tests. Bio-Formats, and Java, start only for a non-Zarr source.
+    Seam for tests. Bio-Formats, and Java, start only for a source that needs it.
     """
     from percell4.adapters.routing_reader import RoutingReader
 
@@ -72,10 +74,15 @@ def _err(message: str) -> None:
 
 
 def _describe(src: ImportSource) -> str:
+    from percell4.domain.io.naming import infile_channel_names
+
     s = src.effective
     if s is None:
         return ""
-    return f"T{s.size_t} C{len(src.channel_indices)} Z{s.size_z} {s.size_y}x{s.size_x}"
+    text = f"T{s.size_t} C{len(src.channel_indices)} Z{s.size_z} {s.size_y}x{s.size_x}"
+    if src.channel_names:
+        text += f" [{', '.join(infile_channel_names(src.channel_names, src.channel_indices))}]"
+    return text
 
 
 def _print_scheme(scheme: ImportScheme) -> None:
@@ -175,7 +182,8 @@ def main(argv: list[str] | None = None) -> int:
         prog="percell-import",
         description=(
             "Import multi-dimensional microscopy files (channels, z and time "
-            "inside one file) through Bio-Formats. Each file series becomes "
+            "inside one file). OME-TIFF and OME-Zarr are read natively; other "
+            "formats through Bio-Formats. Each file series becomes "
             "one .h5 dataset. --keep chooses what to store from each z-stack: "
             "max, mean and sum projections and/or the full z-series."
         ),

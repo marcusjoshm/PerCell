@@ -56,6 +56,7 @@ Open with **I/O → New Dataset...**. It finds the TIFFs in a folder, groups the
   - **Subdirectory** (default) — each subfolder is one dataset.
   - **Flat Directory** — all files are in one folder. PerCell removes the channel, tile, z and time tokens from each file name; files left with the same name form one dataset.
   - **Tokenless (by name)** — for files with no `_ch00`-style token. The shared start of the file names becomes the dataset name and the end becomes the channel name, for example `…_DNA` and `…_SG_mask`. Use **Manual** mode to fix a channel name or mark a file as a mask or segmentation.
+  - **In-file** — for files that hold their channels, z-slices and timepoints inside one file (hyperstacks, OME-TIFF, OME-Zarr and other microscope formats). PerCell suggests it when you pick multi-plane files. A review table lists one dataset per file (or series) with its dimensions and channels. An OME-TIFF is read without Java: each of its channels becomes a separate channel, named from the file's OME metadata (for example **DAPI**, **GFP**, **mCherry**; `C0`, `C1`, … when a name is missing). Other formats are read through Bio-Formats, which needs Java, and their channels are named `ch0`, `ch1`, ….
 - **Mode:**
   - **Auto** (default) — channels are named from the file tokens.
   - **Manual** — each channel row gets a **Name** field and a type: **Channel**, **Segmentation** or **Mask**. Use it to import an existing segmentation or mask TIFF along with the images. Double-click a dataset to rename it.

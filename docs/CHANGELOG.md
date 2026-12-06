@@ -101,6 +101,19 @@ the README for the current list.
 
 ### Fixed
 
+- **OME-TIFF channels import as separate, named channels, without Java
+  (December 2026).** An OME-TIFF whose planes are its channels (for example
+  `CYX`, `ZCYX` or `TCYX`, with channel names in its OME-XML) used to need
+  Bio-Formats, and so Java, to import at all; without it the file could only
+  be kept as one stack. PerCell now reads OME-TIFF natively with tifffile, in
+  the In-file mode the scanner already suggests for it, in *Import Dataset*,
+  single-cell workflows and `percell-import`. Each OME channel becomes its own
+  PerCell channel, named from the OME-XML (`C0`, `C1`, … where a name is
+  missing; a repeated name gets `_2`, `_3`, …). Z and time are handled as
+  before. The review table shows the names, and the scheme file carries them
+  as `channel_names`, which you can edit before replaying. Plain and ImageJ
+  TIFFs, and other formats, still go through Bio-Formats and keep `ch0`,
+  `ch1`, … names.
 - **Multi-plane TIFFs are no longer mis-imported by the token modes.** A
   hyperstack picked up by Subdirectory, Flat or Tokenless discovery used to be
   stored as one flat channel with no pixel size. Those modes now leave such
