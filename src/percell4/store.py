@@ -2554,7 +2554,7 @@ class DatasetStore:
             return None
         shape = tuple(int(x) for x in intensity.shape)
         n_timepoints = int(f["metadata"].attrs.get("n_timepoints", 1) or 1)
-        if idx >= intensity_channel_count(shape, n_timepoints):
+        if idx >= intensity_channel_count(shape, n_timepoints, names):
             return None
         return idx
 
