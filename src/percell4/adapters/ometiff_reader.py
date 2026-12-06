@@ -70,13 +70,30 @@ def is_ome_tiff(path: str | Path) -> bool:
         return False
 
 
+def series_axes_shape(series: Any) -> tuple[str, tuple[int, ...]]:
+    """A series' unsqueezed axes and shape, on any tifffile version.
+
+    ``get_axes(False)`` / ``get_shape(False)`` are the modern calls. Older
+    tifffile releases lack them; there the private ``_axes_expanded`` /
+    ``_shape_expanded`` hold the same thing, and failing those the squeezed
+    ``axes`` / ``shape`` still work, because size-one axes change nothing
+    downstream.
+    """
+    if hasattr(series, "get_axes") and hasattr(series, "get_shape"):
+        axes, shape = series.get_axes(False), series.get_shape(False)
+    elif hasattr(series, "_axes_expanded") and hasattr(series, "_shape_expanded"):
+        axes, shape = series._axes_expanded, series._shape_expanded
+    else:
+        axes, shape = series.axes, series.shape
+    return str(axes), tuple(int(n) for n in shape)
+
+
 class _Layout:
     """Where each ``(t, c, z)`` plane of one series sits in its page list."""
 
     def __init__(self, series: Any) -> None:
         self.series = series
-        self.axes = series.get_axes(False)
-        self.shape = tuple(int(n) for n in series.get_shape(False))
+        self.axes, self.shape = series_axes_shape(series)
         self.page_axes = [(a, n) for a, n in zip(self.axes, self.shape) if a not in "YXS"]
         self.samples = dict(zip(self.axes, self.shape)).get("S", 1)
 
@@ -148,11 +165,12 @@ class OmeTiffReader:
                 for i, s in enumerate(series):
                     image = images[i] if len(images) == len(series) else None
                     try:
+                        axes, shape = series_axes_shape(s)
                         probes.append(
                             series_probe(
                                 i,
-                                s.get_axes(False),
-                                tuple(int(n) for n in s.get_shape(False)),
+                                axes,
+                                shape,
                                 np.dtype(s.dtype).name,
                                 image,
                             )

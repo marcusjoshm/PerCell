@@ -288,3 +288,34 @@ def test_not_an_ome_tiff_probes_with_a_reason(tmp_path):
 
 def test_reader_satisfies_the_port():
     assert isinstance(OmeTiffReader(), ImageReader)
+
+
+def test_series_axes_shape_works_without_get_axes():
+    """Older tifffile releases have no get_axes/get_shape (Joshua, 2026-12-05)."""
+    from types import SimpleNamespace
+
+    from percell4.adapters.ometiff_reader import series_axes_shape
+
+    private = SimpleNamespace(_axes_expanded="TZCYXS", _shape_expanded=(1, 1, 3, 8, 10, 1))
+    assert series_axes_shape(private) == ("TZCYXS", (1, 1, 3, 8, 10, 1))
+    squeezed = SimpleNamespace(axes="CYX", shape=(3, 8, 10))
+    assert series_axes_shape(squeezed) == ("CYX", (3, 8, 10))
+
+
+def test_cyx_probe_and_read_without_get_axes(tmp_path, monkeypatch):
+    """The whole probe and read path works when tifffile lacks get_axes."""
+    import numpy as np
+    import tifffile
+
+    from percell4.adapters.ometiff_reader import OmeTiffReader
+
+    data = np.stack([np.full((8, 10), v, np.uint16) for v in (100, 200, 300)])
+    path = tmp_path / "old.ome.tif"
+    tifffile.imwrite(
+        path, data, metadata={"axes": "CYX", "Channel": {"Name": ["DAPI", "GFP", "mCherry"]}}
+    )
+    monkeypatch.delattr(tifffile.TiffPageSeries, "get_axes")
+    monkeypatch.delattr(tifffile.TiffPageSeries, "get_shape")
+    (probe,) = OmeTiffReader().probe([path])
+    assert probe.error is None
+    assert probe.series[0].size_c == 3
