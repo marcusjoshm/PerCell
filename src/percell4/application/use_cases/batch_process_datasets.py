@@ -42,7 +42,12 @@ def _dataset_channel_count(
         shape = store.array_shape("intensity")
     except KeyError:
         return None
-    return intensity_channel_count(shape, int(metadata.get("n_timepoints", 1) or 1))
+    names = metadata.get("channel_names")
+    return intensity_channel_count(
+        shape,
+        int(metadata.get("n_timepoints", 1) or 1),
+        list(names) if names is not None else None,
+    )
 
 
 @dataclass(frozen=True)

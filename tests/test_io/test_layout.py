@@ -39,6 +39,31 @@ def test_split_channels_2d_falls_back_to_single_for_large_leading():
     assert out[0][0] == "Intensity"
 
 
+def test_split_channels_2d_splits_a_large_leading_dim_when_every_slice_is_named():
+    # A multiplexed image with more than 20 named channels is still channels.
+    names = [f"m{i}" for i in range(30)]
+    plane = np.arange(30 * 4 * 4, dtype=np.float32).reshape(30, 4, 4)
+    out = split_channels_2d(plane, names)
+    assert [n for n, _ in out] == names
+    assert all(arr.shape == (4, 4) for _, arr in out)
+    np.testing.assert_array_equal(out[29][1], plane[29])
+
+
+def test_split_channels_2d_keeps_the_cap_when_names_are_short():
+    # Names for only some slices are not evidence the axis is channels.
+    plane = np.zeros((30, 4, 4), dtype=np.float32)
+    out = split_channels_2d(plane, ["a", "b"])
+    assert [n for n, _ in out] == ["Intensity"]
+
+
+def test_split_intensity_layers_splits_many_named_channels():
+    names = np.array([f"Cycle{i}" for i in range(24)])  # h5py-style array
+    intensity = np.zeros((24, 8, 8), dtype=np.float32)
+    out = split_intensity_layers(intensity, names, n_timepoints=1)
+    assert [str(n) for n, _ in out] == list(names)
+    assert all(arr.shape == (8, 8) for _, arr in out)
+
+
 # ── split_intensity_layers (T-vs-C disambiguation) ────────────
 
 
@@ -202,6 +227,20 @@ def test_channel_count_mirrors_the_split_for_every_layout():
         arr = np.zeros(shape, dtype=np.float32)
         expected = len(split_intensity_layers(arr, [], n_timepoints=nt))
         assert intensity_channel_count(shape, nt) == expected, shape
+
+
+def test_channel_count_mirrors_the_split_with_channel_names():
+    cases = [
+        ((30, 4, 4), 1, [f"m{i}" for i in range(30)]),  # every slice named
+        ((30, 4, 4), 1, ["a", "b"]),  # short names: the cap decides
+        ((3, 8, 8), 1, ["a"]),  # under the cap: always channels
+        ((30, 4, 4), 30, [f"m{i}" for i in range(30)]),  # (T,H,W) time-lapse
+    ]
+    for shape, nt, names in cases:
+        arr = np.zeros(shape, dtype=np.float32)
+        expected = len(split_intensity_layers(arr, names, n_timepoints=nt))
+        assert intensity_channel_count(shape, nt, names) == expected, (shape, names)
+    assert intensity_channel_count((30, 4, 4), 1, [f"m{i}" for i in range(30)]) == 30
 
 
 # ── z-series layers (z-stack plan U8) ─────────────────────────

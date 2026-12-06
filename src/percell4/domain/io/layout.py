@@ -31,8 +31,21 @@ __all__ = [
 ]
 
 # Historical heuristic: a leading axis this small on a non-time-lapse
-# dataset is treated as channels; anything larger is shown as one layer.
+# dataset is treated as channels; anything larger is shown as one layer --
+# unless ``channel_names`` names every slice (see :func:`_is_channel_axis`).
 _MAX_SPLIT_CHANNELS = 20
+
+
+def _is_channel_axis(n_leading: int, channel_names: list[str]) -> bool:
+    """Whether a non-time-lapse ``(N, H, W)`` array's leading axis is channels.
+
+    A dataset whose metadata names every slice is a channel stack whatever
+    its size: an imported multiplexed image routinely has more than 20
+    channels, and the cap alone showed all of them as one ``Intensity``
+    layer with a slider over C and no channel names. Without names for
+    every slice, the historical ``<= 20`` heuristic decides.
+    """
+    return n_leading <= _MAX_SPLIT_CHANNELS or len(channel_names) >= n_leading
 
 # Inverse of :func:`placeholder_channel_name`. Kept next to the producer so
 # the two can never drift -- the channel-name contract's single-source-of-
@@ -64,19 +77,25 @@ def placeholder_channel_index(name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def intensity_channel_count(shape: tuple[int, ...], n_timepoints: int) -> int:
+def intensity_channel_count(
+    shape: tuple[int, ...],
+    n_timepoints: int,
+    channel_names: list[str] | None = None,
+) -> int:
     """Number of channels an ``/intensity`` array of *shape* splits into.
 
     Mirrors :func:`split_intensity_layers` exactly -- same T-vs-C
-    disambiguation, same ``<= 20`` leading-axis heuristic -- so "how many
-    layers will be shown" and "how many channels are there" can never
-    disagree.
+    disambiguation, same leading-axis rule (``<= 20``, or every slice named
+    in ``channel_names``) -- so "how many layers will be shown" and "how
+    many channels are there" can never disagree. Pass the same
+    ``channel_names`` the split is given.
     """
+    names = list(channel_names) if channel_names is not None else []
     ndim = len(shape)
     nt = int(n_timepoints or 1)
     if nt > 1:
         return shape[1] if ndim == 4 else 1
-    if ndim == 3 and shape[0] <= _MAX_SPLIT_CHANNELS:
+    if ndim == 3 and _is_channel_axis(shape[0], names):
         return shape[0]
     return 1
 
@@ -90,16 +109,17 @@ def split_channels_2d(
 ) -> list[tuple[str, NDArray]]:
     """Split a single-timepoint intensity plane into ``[(name, 2D array)]``.
 
-    ``plane`` is ``(H, W)`` (single channel) or ``(C, H, W)`` (multi). The
-    ``(C, H, W)`` split uses the historical ``<= 20`` channel heuristic;
-    larger leading dims fall back to a single ``"Intensity"`` layer.
+    ``plane`` is ``(H, W)`` (single channel) or ``(C, H, W)`` (multi). A
+    ``(C, H, W)`` plane splits when ``channel_names`` names every slice, or
+    else when ``C <= 20`` (the historical heuristic); a larger unnamed
+    leading dim falls back to a single ``"Intensity"`` layer.
     """
     # Don't use ``channel_names or []`` — a numpy string array (what h5py
     # returns for a multi-element attr) has an ambiguous truth value.
     names = list(channel_names) if channel_names is not None else []
     if plane.ndim == 2:
         return [(names[0] if names else "Intensity", plane)]
-    if plane.ndim == 3 and plane.shape[0] <= _MAX_SPLIT_CHANNELS:
+    if plane.ndim == 3 and _is_channel_axis(plane.shape[0], names):
         return [(_channel_name(names, i), plane[i]) for i in range(plane.shape[0])]
     return [("Intensity", plane)]
 

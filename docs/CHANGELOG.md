@@ -107,6 +107,15 @@ the README for the current list.
 
 ### Fixed
 
+- **A dataset with more than 20 channels opens as one named layer per channel
+  (December 2026).** The viewer treated a `(C, H, W)` intensity with more than
+  20 channels as one unnamed `Intensity` layer with a slider over the channels,
+  even when the dataset named every channel, as a multiplexed OME-TIFF
+  imported in In-file mode does. A leading axis whose every slice has a name in
+  `channel_names` is now always split into channels, at any view bin, in the
+  viewer and for the tools that read channels by name. Datasets without a name
+  for every slice keep the old 20-channel rule.
+
 - **OME-TIFF channels import as separate, named channels, without Java
   (December 2026).** An OME-TIFF whose planes are its channels (for example
   `CYX`, `ZCYX` or `TCYX`, with channel names in its OME-XML) used to need
