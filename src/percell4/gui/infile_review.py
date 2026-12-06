@@ -2,8 +2,8 @@
 
 One row per source (a file's series), then one row per excluded file with
 its reason, so every selected file is visible (R4). The user can include or
-leave out a row, pick its channels, swap its Z and T axes, and confirm a
-flagged row. Every edit rebuilds the scheme through the U1 domain helpers;
+leave out a row, pick its channels, swap its Z and T axes or read either as
+channels, and confirm a flagged row. Every edit rebuilds the scheme through the U1 domain helpers;
 the table never computes sizes or flags itself.
 """
 
@@ -40,7 +40,48 @@ COLUMNS = ("Import", "Dataset", "Source", "Dimensions", "Calibration", "Channels
            "Keep", "Status")
 AXES_AS_READ = "As read"
 AXES_SWAPPED = "Swap Z and T"
+AXES_Z_AS_C = "Z as channels"
+AXES_T_AS_C = "T as channels"
 _SWAPPED = AxisMap(z="T", t="Z")
+
+#: The Axes choices, in menu order. Other maps (from a scheme file) get a
+#: label of their own from :func:`axes_label`.
+AXES_CHOICES: dict[str, AxisMap] = {
+    AXES_AS_READ: AxisMap(),
+    AXES_SWAPPED: _SWAPPED,
+    AXES_Z_AS_C: AxisMap(z="C"),
+    AXES_T_AS_C: AxisMap(t="C"),
+}
+
+
+def axes_label(axis_map: AxisMap) -> str:
+    """The Axes menu text for ``axis_map``."""
+    for label, choice in AXES_CHOICES.items():
+        if choice == axis_map:
+            return label
+    return f"Z as {axis_map.z}, T as {axis_map.t}"
+
+
+def axes_options(source: ImportSource) -> list[str]:
+    """The Axes choices that change something for ``source``, plus its current one.
+
+    Swapping needs a Z or T axis of several planes; reading Z (or T) as
+    channels needs that axis to have several planes.
+    """
+    s = source.series
+    size_z = s.size_z if s is not None else 1
+    size_t = s.size_t if s is not None else 1
+    useful = {
+        AXES_AS_READ: True,
+        AXES_SWAPPED: size_z > 1 or size_t > 1,
+        AXES_Z_AS_C: size_z > 1,
+        AXES_T_AS_C: size_t > 1,
+    }
+    current = axes_label(source.axis_map)
+    options = [label for label, ok in useful.items() if ok or label == current]
+    if current not in options:
+        options.append(current)
+    return options
 
 
 def dims_text(source: ImportSource) -> str:
@@ -189,7 +230,9 @@ class InfileReviewTable(QWidget):
 
     def _on_axes(self, index: int, text: str) -> None:
         source = self._scheme.sources[index]
-        axis_map = _SWAPPED if text == AXES_SWAPPED else AxisMap()
+        axis_map = AXES_CHOICES.get(text)
+        if axis_map is None:  # a scheme file's own map, still selected
+            axis_map = source.axis_map
         self._update(index, reassign_axes(source, axis_map))
 
     def _on_confirm(self, index: int) -> None:
@@ -238,7 +281,37 @@ class InfileReviewTable(QWidget):
         self._text(row, "Dimensions", dims_text(source))
         self._text(row, "Calibration", calibration_text(source))
         self._text(row, "Keep", keep_text(source, self._storage))
+        if self._channel_labels(source) != [b.text() for b in self.channel_boxes[index]]:
+            # The axes changed the channels. Only the Axes combo is sending a
+            # signal here, so replacing the channel boxes is safe.
+            self._channels_cell(row, index, source)
         self._status_cell(row, index, source)
+
+    @staticmethod
+    def _channel_labels(source: ImportSource) -> list[str]:
+        """The channel checkbox labels of ``source`` under its axis map."""
+        effective = source.effective
+        if effective is None:
+            return []
+        stored = source.stored_channel_names
+        return [
+            channel_label(c, effective.channel_names, stored)
+            for c in range(effective.channel_count)
+        ]
+
+    def _channels_cell(self, row: int, index: int, source: ImportSource) -> None:
+        holder = QWidget()
+        box_row = QHBoxLayout(holder)
+        box_row.setContentsMargins(2, 0, 2, 0)
+        boxes = []
+        for c, label in enumerate(self._channel_labels(source)):
+            box = QCheckBox(label)
+            box.setChecked(c in source.channel_indices)
+            box.toggled.connect(lambda _checked, i=index: self._on_channel(i))
+            box_row.addWidget(box)
+            boxes.append(box)
+        self._table.setCellWidget(row, COLUMNS.index("Channels"), holder)
+        self.channel_boxes[index] = boxes
 
     def _status_cell(self, row: int, index: int, source: ImportSource) -> None:
         self.confirm_buttons.pop(index, None)
@@ -275,24 +348,11 @@ class InfileReviewTable(QWidget):
         self._text(row, "Dimensions", dims_text(source))
         self._text(row, "Calibration", calibration_text(source))
 
-        names = source.series.channel_names if source.series is not None else ()
-        n_channels = source.series.channel_count if source.series is not None else 0
-        holder = QWidget()
-        box_row = QHBoxLayout(holder)
-        box_row.setContentsMargins(2, 0, 2, 0)
-        boxes = []
-        for c in range(n_channels):
-            box = QCheckBox(channel_label(c, names, source.channel_names))
-            box.setChecked(c in source.channel_indices)
-            box.toggled.connect(lambda _checked, i=index: self._on_channel(i))
-            box_row.addWidget(box)
-            boxes.append(box)
-        self._table.setCellWidget(row, COLUMNS.index("Channels"), holder)
-        self.channel_boxes[index] = boxes
+        self._channels_cell(row, index, source)
 
         axes = QComboBox()
-        axes.addItems([AXES_AS_READ, AXES_SWAPPED])
-        axes.setCurrentText(AXES_AS_READ if source.axis_map.is_identity else AXES_SWAPPED)
+        axes.addItems(axes_options(source))
+        axes.setCurrentText(axes_label(source.axis_map))
         axes.currentTextChanged.connect(lambda text, i=index: self._on_axes(i, text))
         self._table.setCellWidget(row, COLUMNS.index("Axes"), axes)
         self.axes_combos[index] = axes

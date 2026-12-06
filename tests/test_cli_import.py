@@ -349,3 +349,62 @@ def test_ome_tiff_scheme_carries_names_and_replays_an_edit(tmp_path, no_bioforma
     store = DatasetStore(outdir / "cells.h5")
     assert list(store.metadata["channel_names"]) == ["EGFP", "mCherry"]
     np.testing.assert_array_equal(store.read_array("intensity")[0], data[1])
+
+
+# ── unlabelled layers: channels by default, natively, no Java ─────────
+
+
+def _plain_tiff_folder(tmp_path):
+    src = tmp_path / "raw"
+    src.mkdir()
+    data = np.random.default_rng(9).integers(0, 900, (7, 8, 10)).astype(np.uint16)
+    tifffile.imwrite(src / "layers.tif", data, photometric="minisblack", metadata=None)
+    return src, data
+
+
+def test_plain_tiff_layers_are_suggested_as_channels_and_imported(
+    tmp_path, no_bioformats, capsys
+):
+    src, data = _plain_tiff_folder(tmp_path)
+    scheme_path = tmp_path / "s.json"
+
+    assert cli.main([str(src), "--scan-only", "--scheme-out", str(scheme_path)]) == 0
+    out = capsys.readouterr().out
+    assert "T1 C7 Z1" in out and "[C0, C1, C2, C3, C4, C5, C6]" in out
+    assert "layers default to channels" in out
+    record = json.loads(scheme_path.read_text())
+    (source,) = record["sources"]
+    assert source["axis_map"] == {"Z": "C", "T": "T"}
+
+    source["needs_confirmation"] = ""  # the user accepts the channels
+    scheme_path.write_text(json.dumps(record))
+    outdir = tmp_path / "out"
+    assert cli.main(["--scheme", str(scheme_path), "--output-dir", str(outdir)]) == 0
+
+    store = DatasetStore(outdir / "layers.h5")
+    assert list(store.metadata["channel_names"]) == [f"C{i}" for i in range(7)]
+    np.testing.assert_array_equal(store.read_array("intensity"), data.astype(np.float32))
+
+
+def test_scheme_edit_reads_a_labelled_z_stack_as_channels(tmp_path, no_bioformats):
+    from tests.fakes.ometiff_fixture import write_ome_tiff
+
+    src = tmp_path / "raw"
+    src.mkdir()
+    data = np.random.default_rng(10).integers(0, 900, (5, 8, 10)).astype(np.uint16)
+    write_ome_tiff(src / "z.ome.tif", data, "ZYX", physical_z_um=0.4)
+    scheme_path = tmp_path / "s.json"
+    assert cli.main([str(src), "--scan-only", "--scheme-out", str(scheme_path)]) == 0
+    record = json.loads(scheme_path.read_text())
+    (source,) = record["sources"]
+    assert source["axis_map"] == {"Z": "Z", "T": "T"}
+
+    source["axis_map"] = {"Z": "C", "T": "T"}
+    source["channel_indices"] = []
+    scheme_path.write_text(json.dumps(record))
+    outdir = tmp_path / "out"
+    assert cli.main(["--scheme", str(scheme_path), "--output-dir", str(outdir)]) == 0
+
+    store = DatasetStore(outdir / "z.h5")
+    assert list(store.metadata["channel_names"]) == [f"C{i}" for i in range(5)]
+    np.testing.assert_array_equal(store.read_array("intensity"), data.astype(np.float32))

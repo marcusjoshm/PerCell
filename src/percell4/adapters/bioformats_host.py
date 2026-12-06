@@ -20,8 +20,14 @@ Constraints (same rules as ``parallel_decode``):
 Pipe protocol. Parent to child, ``(op, req_id, payload)``:
 
 * ``("probe", id, [path, ...])`` -> one ``("file", id, record)`` per path
-* ``("read", id, {path, series, channels, swap_zt, z_method})`` -> one
+* ``("read", id, {path, series, channels, axis_map, z_method})`` -> one
   ``("plane", id, (t, c, float32 plane))`` per effective (t, c)
+* ``("stream", id, {path, series, channels, axis_map})`` -> one
+  ``("zplane", id, (t, c, z, plane))`` per effective plane, z innermost
+
+``axis_map`` is ``{"Z": role, "T": role}``, each role ``"Z"``, ``"T"`` or
+``"C"`` (:class:`percell4.domain.io.infile.AxisMap`); a missing one reads the
+older ``swap_zt`` flag. ``channels`` are effective channel indices.
 * ``("plane", id, {path, series, z, c, t})`` -> one raw native-dtype plane
   (diagnostics and tests)
 * ``("suffixes", id, None)`` -> the suffixes the loaded readers claim
@@ -333,6 +339,37 @@ class _PlaneReader:
         return plane.astype(self.dtype.newbyteorder("="), copy=False)
 
 
+def _axis_planes(request: dict, size_z: int, size_c: int, size_t: int):
+    """Effective ``(n_t, n_c, n_z)`` and a ``(t, c, z) -> (z, c, t)`` file-index map.
+
+    Mirrors :class:`percell4.domain.io.infile.AxisPlanes`, which this module
+    may not import: each of the file's Z and T axes takes the role
+    ``axis_map`` gives it, and an axis read as channels gives each file
+    channel one channel per plane (effective ``c`` = file channel ``c // n``,
+    plane ``c % n``).
+    """
+    roles = request.get("axis_map")
+    if not roles:
+        roles = {"Z": "T", "T": "Z"} if request.get("swap_zt") else {"Z": "Z", "T": "T"}
+    role_z, role_t = str(roles.get("Z", "Z")), str(roles.get("T", "T"))
+    file_size = {"Z": size_z, "T": size_t}
+
+    def size_for(role: str) -> int:
+        for axis, axis_role in (("Z", role_z), ("T", role_t)):
+            if axis_role == role:
+                return file_size[axis]
+        return 1
+
+    per_channel = size_for("C")
+
+    def locate(t: int, c: int, z: int) -> tuple[int, int, int]:
+        file_c, plane = divmod(int(c), per_channel)
+        by_role = {"T": int(t), "Z": int(z), "C": plane}
+        return by_role[role_z], file_c, by_role[role_t]
+
+    return size_for("T"), size_c * per_channel, size_for("Z"), locate
+
+
 def project_planes(planes, z_method: str) -> np.ndarray:
     """Stream-project an iterable of planes (plan KTD9) to float32.
 
@@ -394,15 +431,15 @@ class _Host:
         try:
             reader.setSeries(int(request["series"]))
             planes = _PlaneReader(reader)
-            size_z, size_t = int(reader.getSizeZ()), int(reader.getSizeT())
-            swap = bool(request.get("swap_zt"))
-            n_z, n_t = (size_t, size_z) if swap else (size_z, size_t)
-            channels = request.get("channels") or range(int(reader.getSizeC()))
+            n_t, n_c, n_z, locate = _axis_planes(
+                request, int(reader.getSizeZ()), int(reader.getSizeC()), int(reader.getSizeT())
+            )
+            channels = request.get("channels") or range(n_c)
 
             def stack(t: int, c: int):
                 for z in range(n_z):
                     self.check_stop()
-                    yield planes.read(t, c, z) if swap else planes.read(z, c, t)
+                    yield planes.read(*locate(t, c, z))
 
             for t in range(n_t):
                 for c in channels:
@@ -418,15 +455,15 @@ class _Host:
         try:
             reader.setSeries(int(request["series"]))
             planes = _PlaneReader(reader)
-            size_z, size_t = int(reader.getSizeZ()), int(reader.getSizeT())
-            swap = bool(request.get("swap_zt"))
-            n_z, n_t = (size_t, size_z) if swap else (size_z, size_t)
-            channels = request.get("channels") or range(int(reader.getSizeC()))
+            n_t, n_c, n_z, locate = _axis_planes(
+                request, int(reader.getSizeZ()), int(reader.getSizeC()), int(reader.getSizeT())
+            )
+            channels = request.get("channels") or range(n_c)
             for t in range(n_t):
                 for c in channels:
                     for z in range(n_z):
                         self.check_stop()
-                        plane = planes.read(t, c, z) if swap else planes.read(z, c, t)
+                        plane = planes.read(*locate(t, c, z))
                         self.conn.send(("zplane", req_id, (t, int(c), z, plane)))
         finally:
             reader.close()

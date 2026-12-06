@@ -470,7 +470,7 @@ class BioformatsReader:
             "path": str(Path(source.path).absolute()),
             "series": int(source.series_index),
             "channels": [int(c) for c in source.channel_indices],
-            "swap_zt": not source.axis_map.is_identity,
+            "axis_map": {"Z": source.axis_map.z, "T": source.axis_map.t},
             "z_method": z_method,
         }
         return self._stream(
@@ -492,7 +492,7 @@ class BioformatsReader:
             "path": str(Path(source.path).absolute()),
             "series": int(source.series_index),
             "channels": [int(c) for c in source.channel_indices],
-            "swap_zt": not source.axis_map.is_identity,
+            "axis_map": {"Z": source.axis_map.z, "T": source.axis_map.t},
         }
         return self._stream(
             source.path, "stream", request, on_plane, is_cancelled or _never_cancelled

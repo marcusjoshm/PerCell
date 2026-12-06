@@ -31,7 +31,7 @@ import numpy as np
 
 from percell4.adapters.bioformats_host import project_planes
 from percell4.domain.errors import OmeZarrReadError
-from percell4.domain.io.infile import FileProbe, ImportSource
+from percell4.domain.io.infile import AxisPlanes, FileProbe, ImportSource
 from percell4.domain.io.omezarr import ZarrArraySpec, ZarrSeries, parse_store, series_array
 from percell4.ports.image_reader import (
     IsCancelled,
@@ -290,9 +290,10 @@ class OmeZarrReader:
     ) -> Iterator[RawPlane]:
         """See :meth:`ImageReader.read_planes`.
 
-        The axis map is applied first: with Z and T swapped, the store's T
-        index runs as the effective Z and its Z index as the effective T,
-        matching the Bio-Formats reader.
+        The axis map is applied first (:class:`AxisPlanes`): with Z and T
+        swapped, the store's T index runs as the effective Z and its Z index
+        as the effective T; an axis read as channels gives one channel per
+        plane. This matches the Bio-Formats reader.
         """
         cancelled = is_cancelled or _never_cancelled
         for t, c, stack in _stacks(source, on_plane, cancelled):
@@ -339,18 +340,19 @@ def _stacks(
         dim = spec.axis(name)
         return 1 if dim is None else spec.shape[dim]
 
-    swap = not source.axis_map.is_identity
-    n_z, n_t = (size("t"), size("z")) if swap else (size("z"), size("t"))
-    channels = tuple(int(c) for c in source.channel_indices) or tuple(range(size("c")))
+    index = AxisPlanes(
+        source.axis_map, file_t=size("t"), file_c=size("c"), file_z=size("z")
+    )
+    channels = tuple(int(c) for c in source.channel_indices) or tuple(range(index.size_c))
 
     def planes(t: int, c: int) -> Iterator[np.ndarray]:
-        for z in range(n_z):
+        for z in range(index.size_z):
             if cancelled():
                 return
-            where = {"t": z, "z": t} if swap else {"t": t, "z": z}
-            yield assembler.plane({**where, "c": c})
+            file_t, file_c, file_z = index.file_tcz(t, c, z)
+            yield assembler.plane({"t": file_t, "c": file_c, "z": file_z})
 
-    for t in range(n_t):
+    for t in range(index.size_t):
         for c in channels:
             if cancelled():
                 return

@@ -91,9 +91,15 @@ def test_rgb_samples_become_channels():
     assert s.is_rgb and s.channel_count == 3
 
 
-def test_unknown_axis_with_planes_is_refused():
+def test_unknown_axis_with_planes_is_an_assumed_z():
+    s = series_probe(0, "QCYX", (2, 3, 8, 8), "uint16")
+    assert (s.size_t, s.size_c, s.size_z) == (1, 3, 2)
+    assert s.axis_source == "assumed"
+
+
+def test_unknown_axis_beside_a_real_z_is_refused():
     with pytest.raises(ValueError, match="axis 'Q'"):
-        series_probe(0, "QCYX", (2, 3, 8, 8), "uint16")
+        series_probe(0, "QZYX", (2, 3, 8, 8), "uint16")
 
 
 def test_names_are_padded_or_cut_to_the_channel_count():

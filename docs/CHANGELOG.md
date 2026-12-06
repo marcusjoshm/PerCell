@@ -12,6 +12,12 @@ the README for the current list.
 
 ### Added
 
+- **Read a file's Z or T layers as channels (December 2026).** The review
+  table's **Axes** column adds **Z as channels** and **T as channels** beside
+  **As read** and **Swap Z and T**; a scheme file's `axis_map` accepts the
+  role `"C"` (for example `{"Z": "C", "T": "T"}`). Older scheme files load
+  unchanged. See [Command-line tools](cli.md#percell-import--import-multi-dimensional-files-and-ome-zarr-stores).
+
 - **FIJI-style Process tools (December 2026).** A new **Process** tab in the
   launcher's sidebar, between Segmentation and Analysis, holds 69 tools of
   FIJI's Process menu, grouped as FIJI groups them (Process, Noise, Filters,
@@ -145,6 +151,15 @@ the README for the current list.
 
 ### Changed
 
+- **Unlabelled layers import as channels (December 2026).** In the In-file
+  mode of *Import Dataset* and in `percell-import`, layers a file gives no
+  axis (the pages of a plain multipage TIFF, or a generic `I`/`Q` stack axis
+  in an OME-TIFF) now become channels named `C0`, `C1`, …: seven unlabelled
+  layers import as C7 · Z1 · T1 instead of a seven-plane z-stack. The row is
+  still flagged "axes assumed" until confirmed. Axes the file names (OME,
+  ImageJ hyperstacks, OME-Zarr) keep their roles. Plain multipage TIFFs are
+  now read natively with tifffile, without Java; ImageJ TIFFs still go
+  through Bio-Formats.
 - **The app and its command-line tools are now called `percell`.** Launch the
   app with `percell` (was `percell4-gui`); the batch tools are `percell-batch-*`
   and `percell-inspect` (were `percell4-*`). The old names still work as

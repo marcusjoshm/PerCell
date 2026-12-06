@@ -359,15 +359,17 @@ def test_axis_map_must_be_a_permutation() -> None:
         AxisMap(z="Q", t="T")
 
 
-def test_assumed_axes_are_flagged_and_default_to_z() -> None:
+def test_assumed_axes_are_flagged_and_default_to_channels() -> None:
     probe = _probe("pages.tif", _series(c=1, z=30, pz=None, axis_source=AXIS_ASSUMED))
 
     (src,) = suggest_scheme([probe], "mip").sources
 
     assert src.needs_confirmation != ""
     assert "assumed" in src.needs_confirmation
-    assert src.axis_map == AxisMap()
-    assert src.effective.size_z == 30
+    assert "channels" in src.needs_confirmation
+    assert src.axis_map == AxisMap(z="C")
+    assert (src.effective.size_t, src.effective.channel_count, src.effective.size_z) == (1, 30, 1)
+    assert src.channel_indices == tuple(range(30))
 
 
 def test_channel_count_outlier_is_flagged_with_warning() -> None:

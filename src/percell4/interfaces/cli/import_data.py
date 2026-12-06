@@ -17,10 +17,18 @@ Subdirectory mode of the import dialog. A source whose axes are ambiguous
 file confirms it: set its ``needs_confirmation`` to ``""`` or fix its
 ``axis_map``.
 
-OME-TIFF files and OME-Zarr stores are read natively, without Java. An
-OME-TIFF imports one channel per OME channel, named from its OME-XML. Other
-formats go through Bio-Formats. Java and Bio-Formats are never downloaded
-unless ``--provision-java`` is given.
+A source's ``axis_map`` gives the file's Z and T axes a role each: ``"Z"``,
+``"T"`` or ``"C"`` (channels), never the same twice. ``{"Z": "C", "T": "T"}``
+imports each Z plane as a channel of its own, ``{"Z": "Z", "T": "C"}`` each
+time point. Layers the file gives no axis (a plain multipage TIFF) are
+suggested as channels, named C0, C1, ... After changing ``axis_map``, set
+``channel_indices`` to ``[]`` (every channel) or list the channels to keep.
+
+OME-TIFF files, plain multipage TIFFs and OME-Zarr stores are read natively,
+without Java. An OME-TIFF imports one channel per OME channel, named from
+its OME-XML. Other formats, ImageJ TIFFs among them, go through Bio-Formats.
+Java and Bio-Formats are never downloaded unless ``--provision-java`` is
+given.
 
 Exit codes:
     0 -- the scan or import finished
@@ -53,7 +61,7 @@ from percell4.domain.io.projections import StorageChoice
 
 
 def _make_reader():
-    """The real in-file reader: OME-Zarr and OME-TIFF natively, the rest through Bio-Formats.
+    """The real in-file reader: OME-Zarr and TIFF natively, the rest through Bio-Formats.
 
     Seam for tests. Bio-Formats, and Java, start only for a source that needs it.
     """
@@ -80,8 +88,9 @@ def _describe(src: ImportSource) -> str:
     if s is None:
         return ""
     text = f"T{s.size_t} C{len(src.channel_indices)} Z{s.size_z} {s.size_y}x{s.size_x}"
-    if src.channel_names:
-        text += f" [{', '.join(infile_channel_names(src.channel_names, src.channel_indices))}]"
+    names = src.stored_channel_names
+    if names:
+        text += f" [{', '.join(infile_channel_names(names, src.channel_indices))}]"
     return text
 
 

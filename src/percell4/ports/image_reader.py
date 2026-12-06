@@ -3,7 +3,7 @@
 The in-file importer reads files whose channels, z-series, time points and
 series live inside one file. Implementations: Bio-Formats running in a
 separate process (``percell4.adapters.bioformats_reader``) and the native
-OME-Zarr and OME-TIFF readers (``percell4.adapters.omezarr_reader``,
+OME-Zarr, OME-TIFF and plain-TIFF readers (``percell4.adapters.omezarr_reader``,
 ``percell4.adapters.ometiff_reader``), joined by
 ``percell4.adapters.routing_reader``, which picks one per source. Tests use the
 in-memory fake in ``tests/fakes/fake_image_reader.py``.
@@ -47,7 +47,8 @@ class ImageReader(Protocol):
 
     Implementations: :class:`percell4.adapters.bioformats_reader.BioformatsReader`,
     :class:`percell4.adapters.omezarr_reader.OmeZarrReader`,
-    :class:`percell4.adapters.ometiff_reader.OmeTiffReader`, and
+    :class:`percell4.adapters.ometiff_reader.OmeTiffReader`,
+    :class:`percell4.adapters.ometiff_reader.PlainTiffReader`, and
     :class:`percell4.adapters.routing_reader.RoutingReader` over them.
     """
 

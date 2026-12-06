@@ -56,7 +56,10 @@ REASON_UNSUPPORTED = "format not recognised"
 REASON_NO_SERIES = "no image series in file"
 REASON_POSSIBLE_Z_AS_T = "possible Z stored as T"
 REASON_POSSIBLE_T_AS_Z = "possible T stored as Z"
-REASON_ASSUMED_AXES = "axes assumed, no axis metadata in file (defaults to Z)"
+REASON_ASSUMED_AXES = "axes assumed, no axis metadata in file (layers default to channels)"
+
+#: Roles :class:`AxisMap` can give a file's Z or T axis.
+AXIS_ROLES = ("Z", "T", "C")
 
 TIFF_SUFFIXES = frozenset({".tif", ".tiff", ".btf", ".tf2", ".tf8"})
 
@@ -203,22 +206,89 @@ class FileProbe:
 class AxisMap:
     """The role given to the file's Z and T axes.
 
-    The identity map reads Z as Z and T as T. ``AxisMap(z="T", t="Z")`` swaps
-    them. Channels, Y and X are never reassigned.
+    Each of the file's Z and T axes is read as ``"Z"``, ``"T"`` or ``"C"``,
+    and no two take the same role. The identity map reads Z as Z and T as T.
+    ``AxisMap(z="T", t="Z")`` swaps them. ``AxisMap(z="C")`` turns the file's
+    Z planes into channels, ``AxisMap(t="C")`` its time points. The file's
+    own channels, Y and X are never reassigned.
     """
 
     z: str = "Z"
     t: str = "T"
 
     def __post_init__(self) -> None:
-        if {self.z, self.t} != {"Z", "T"}:
+        if self.z not in AXIS_ROLES or self.t not in AXIS_ROLES or self.z == self.t:
             raise ValueError(
-                f"axis map must assign Z and T once each, got z={self.z!r} t={self.t!r}"
+                "axis map must give the file's Z and T axes different roles from "
+                f"{'/'.join(AXIS_ROLES)}, got z={self.z!r} t={self.t!r}"
             )
 
     @property
     def is_identity(self) -> bool:
         return self.z == "Z" and self.t == "T"
+
+    @property
+    def channel_axis(self) -> str | None:
+        """The file axis read as channels (``"Z"`` or ``"T"``), or ``None``."""
+        if self.z == "C":
+            return "Z"
+        if self.t == "C":
+            return "T"
+        return None
+
+    def role_of(self, axis: str) -> str:
+        """The role of the file axis ``axis`` (``"Z"`` or ``"T"``)."""
+        return self.z if axis == "Z" else self.t
+
+
+@dataclass(frozen=True)
+class AxisPlanes:
+    """Effective sizes under an :class:`AxisMap` and the file plane behind each.
+
+    Built from the file's own T, C and Z sizes (``size_c`` counts RGB
+    samples). A file axis read as channels multiplies the channel count:
+    effective channel ``c`` is file channel ``c // n`` at plane ``c % n`` of
+    that axis, where ``n`` is its size, so each file channel's planes stay
+    together.
+    """
+
+    axis_map: AxisMap
+    file_t: int = 1
+    file_c: int = 1
+    file_z: int = 1
+
+    def _file_size(self, axis: str) -> int:
+        return self.file_z if axis == "Z" else self.file_t
+
+    def _size_for(self, role: str) -> int:
+        for axis in ("Z", "T"):
+            if self.axis_map.role_of(axis) == role:
+                return self._file_size(axis)
+        return 1
+
+    @property
+    def size_t(self) -> int:
+        return self._size_for("T")
+
+    @property
+    def size_z(self) -> int:
+        return self._size_for("Z")
+
+    @property
+    def planes_per_channel(self) -> int:
+        """Planes of the axis read as channels, per file channel (1 for none)."""
+        axis = self.axis_map.channel_axis
+        return 1 if axis is None else self._file_size(axis)
+
+    @property
+    def size_c(self) -> int:
+        return self.file_c * self.planes_per_channel
+
+    def file_tcz(self, t: int, c: int, z: int) -> tuple[int, int, int]:
+        """The file's own ``(t, c, z)`` of the effective plane ``(t, c, z)``."""
+        file_c, plane = divmod(int(c), self.planes_per_channel)
+        by_role = {"T": int(t), "Z": int(z), "C": plane}
+        return by_role[self.axis_map.t], file_c, by_role[self.axis_map.z]
 
 
 @dataclass(frozen=True)
@@ -252,6 +322,31 @@ class ImportSource:
         if self.series is None:
             return None
         return apply_axis_map(self.series, self.axis_map)
+
+    @property
+    def stored_channel_names(self) -> tuple[str, ...]:
+        """The names stored per effective channel index, or ``()`` for ``ch<index>``.
+
+        ``channel_names`` names the file's own channels. When the axis map
+        reads a Z or T axis as channels, each of those planes is a channel
+        of its own: a single file channel gives ``C0, C1, ...``, several give
+        ``<name>_z0, <name>_z1, ...`` (``_t`` for time points), the name being
+        the stored or metadata name, else ``C<index>``.
+        """
+        axis = self.axis_map.channel_axis
+        if axis is None or self.series is None:
+            return self.channel_names
+        planes = AxisPlanes(
+            self.axis_map, self.series.size_t, self.series.channel_count, self.series.size_z
+        )
+        if planes.planes_per_channel <= 1:
+            return self.channel_names
+        return expand_channel_names(
+            self.channel_names or self.series.channel_names,
+            self.series.channel_count,
+            planes.planes_per_channel,
+            axis,
+        )
 
     @property
     def importable(self) -> bool:
@@ -375,24 +470,90 @@ def _belongs_to_set(path: Path, stems: set[tuple[Path, str]]) -> bool:
     return False
 
 
+def expand_channel_names(
+    names: Sequence[str], channel_count: int, planes: int, axis: str
+) -> tuple[str, ...]:
+    """Names of ``channel_count`` channels each split into ``planes`` channels.
+
+    One file channel gives ``C0 .. C<planes-1>``. Several give
+    ``<name>_<axis><plane>`` in file-channel order, ``<name>`` being the
+    metadata name or ``C<index>``, and ``<axis>`` ``z`` or ``t``.
+    """
+    if channel_count <= 1:
+        return tuple(f"C{k}" for k in range(planes))
+    out = []
+    for c in range(channel_count):
+        name = names[c] if c < len(names) and names[c] else f"C{c}"
+        out.extend(f"{name}_{axis.lower()}{k}" for k in range(planes))
+    return tuple(out)
+
+
 def apply_axis_map(series: SeriesProbe, axis_map: AxisMap) -> SeriesProbe:
     """Rebuild the series sizes under ``axis_map``.
 
-    The identity map returns ``series`` unchanged. Otherwise the file's T
-    and Z sizes swap roles. The physical Z size stays with the Z role. It is
-    dropped when the new Z has a single plane, since it describes nothing.
+    The identity map returns ``series`` unchanged. Otherwise each of the
+    file's Z and T sizes moves to the role the map gives it; an axis read as
+    channels multiplies the channel count (see :class:`AxisPlanes`) and its
+    metadata channel names are expanded the same way. The physical Z size
+    stays with the Z role. It is dropped when the new Z has a single plane,
+    since it describes nothing.
     """
     if axis_map.is_identity:
         return series
-    size_z = series.size_t if axis_map.t == "Z" else series.size_z
-    size_t = series.size_z if axis_map.z == "T" else series.size_t
-    physical_z = series.physical_z_um if size_z > 1 else None
-    return replace(series, size_z=size_z, size_t=size_t, physical_z_um=physical_z)
+    planes = AxisPlanes(axis_map, series.size_t, series.channel_count, series.size_z)
+    physical_z = series.physical_z_um if planes.size_z > 1 else None
+    changes: dict = {}
+    if planes.planes_per_channel > 1:
+        axis = axis_map.channel_axis or "Z"
+        changes = {
+            "size_c": planes.size_c,
+            "channel_names": (
+                expand_channel_names(
+                    series.channel_names, series.channel_count, planes.planes_per_channel, axis
+                )
+                if any(series.channel_names)
+                else ()
+            ),
+        }
+    return replace(
+        series,
+        size_z=planes.size_z,
+        size_t=planes.size_t,
+        physical_z_um=physical_z,
+        **changes,
+    )
+
+
+def default_axis_map(series: SeriesProbe) -> AxisMap:
+    """The axis map a fresh scheme gives ``series``.
+
+    Axes the reader had to invent (``AXIS_ASSUMED``: a plain multipage TIFF,
+    or a generic stack axis such as tifffile's ``I`` or ``Q``) are read as
+    channels: the layers become channels, not a z-stack. Axes the metadata
+    names keep their roles.
+    """
+    if series.axis_source != AXIS_ASSUMED:
+        return AxisMap()
+    if series.size_z > 1:
+        return AxisMap(z="C")
+    if series.size_t > 1:
+        return AxisMap(t="C")
+    return AxisMap()
 
 
 def reassign_axes(source: ImportSource, axis_map: AxisMap) -> ImportSource:
-    """Set a new axis map. The user's choice resolves the ambiguity flag."""
-    return replace(source, axis_map=axis_map, needs_confirmation="")
+    """Set a new axis map. The user's choice resolves the ambiguity flag.
+
+    When the new map changes the number of channels (a Z or T axis read as
+    channels, or no longer), every channel of the new layout is selected.
+    """
+    changes: dict = {"axis_map": axis_map, "needs_confirmation": ""}
+    if source.series is not None:
+        before = source.effective
+        after = apply_axis_map(source.series, axis_map)
+        if before is None or after.channel_count != before.channel_count:
+            changes["channel_indices"] = tuple(range(after.channel_count))
+    return replace(source, **changes)
 
 
 def confirm_source(source: ImportSource) -> ImportSource:
@@ -515,7 +676,7 @@ def z_warnings(sources: Iterable[ImportSource], z_method: str) -> tuple[str, ...
     Recomputed whenever the z method changes, so a switch to ``sum`` warns
     even after the scheme was suggested.
     """
-    z_counts = {s.series.size_z for s in sources if s.series is not None}
+    z_counts = {s.effective.size_z for s in sources if s.series is not None}
     if len(z_counts) <= 1:
         return ()
     notes = [
@@ -567,7 +728,9 @@ def suggest_scheme(probes: Iterable[FileProbe], z_method: str = "mip") -> Import
     are named ``<stem>_s<NN>``. Channel tokens are the channel indices
     (KTD8), except for an OME-TIFF: each OME channel is stored under its
     OME-XML name (``C<index>`` when the name is missing, made unique when
-    repeated). Ambiguous axes and channel-count outliers are flagged.
+    repeated). Assumed axes are read as channels (:func:`default_axis_map`),
+    named ``C0, C1, ...``. Ambiguous axes and channel-count outliers are
+    flagged.
     """
     if z_method not in Z_METHODS:
         raise ValueError(f"unknown z method {z_method!r}, expected one of {Z_METHODS}")
@@ -589,11 +752,13 @@ def suggest_scheme(probes: Iterable[FileProbe], z_method: str = "mip") -> Import
         stem = dataset_stem(probe.path)
         multi = len(probe.series) > 1
         for series in probe.series:
+            axis_map = default_axis_map(series)
             sources.append(
                 ImportSource(
                     path=probe.path,
                     series_index=series.index,
-                    channel_indices=tuple(range(series.channel_count)),
+                    axis_map=axis_map,
+                    channel_indices=tuple(range(apply_axis_map(series, axis_map).channel_count)),
                     channel_names=(
                         metadata_channel_names(series.channel_names, series.channel_count)
                         if probe.format_name == OME_TIFF_FORMAT

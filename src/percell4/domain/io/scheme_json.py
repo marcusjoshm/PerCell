@@ -8,11 +8,19 @@ defaults, so a hand-edited scheme can stay short.
 Output names are checked on load. A name that is empty, absolute, or holds a
 path separator or ``..`` would write outside the output folder, so it raises
 :class:`~percell4.domain.errors.ImportSchemeError`.
+
+A source's ``axis_map`` is ``{"Z": role, "T": role}``; each role is ``"Z"``,
+``"T"`` or ``"C"`` (read that axis's planes as channels). A scheme written
+before the ``"C"`` role existed has only ``"Z"`` and ``"T"`` there and loads
+unchanged. ``channel_indices`` count the channels after the axis map; on
+load an empty list selects every channel, and an index past the last
+channel raises.
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -167,10 +175,10 @@ def _source_from_dict(d: dict[str, Any]) -> ImportSource:
         raise ImportSchemeError("every source needs a 'path'")
     axes = d.get("axis_map") or {}
     series = d.get("series")
-    return ImportSource(
+    source = ImportSource(
         path=Path(d["path"]),
         series_index=int(d.get("series_index", 0)),
-        axis_map=AxisMap(z=str(axes.get("Z", "Z")), t=str(axes.get("T", "T"))),
+        axis_map=_axis_map(axes),
         channel_indices=tuple(int(i) for i in d.get("channel_indices", ())),
         channel_names=tuple(str(n) for n in d.get("channel_names", ())),
         output_name=validate_output_name(d.get("output_name", "")),
@@ -180,6 +188,35 @@ def _source_from_dict(d: dict[str, Any]) -> ImportSource:
         included=bool(d.get("included", True)),
         series=None if series is None else _series_from_dict(series),
     )
+    return _check_channels(source)
+
+
+def _axis_map(axes: dict[str, Any]) -> AxisMap:
+    """The ``axis_map`` block; a bad role raises :class:`ImportSchemeError`."""
+    try:
+        return AxisMap(z=str(axes.get("Z", "Z")), t=str(axes.get("T", "T")))
+    except ValueError as exc:
+        raise ImportSchemeError(f"malformed axis_map {dict(axes)!r}: {exc}") from exc
+
+
+def _check_channels(source: ImportSource) -> ImportSource:
+    """Fill empty ``channel_indices`` with every channel; reject one out of range.
+
+    Needs the source's probe; without one the indices are kept as given.
+    """
+    effective = source.effective
+    if effective is None:
+        return source
+    count = effective.channel_count
+    if not source.channel_indices:
+        return replace(source, channel_indices=tuple(range(count)))
+    bad = [i for i in source.channel_indices if not 0 <= i < count]
+    if bad:
+        raise ImportSchemeError(
+            f"{source.output_name}: channel_indices {bad} out of range: the source has "
+            f"{count} channel(s) under its axis_map; use [] for every channel"
+        )
+    return source
 
 
 def _excluded_from_dict(d: dict[str, Any]) -> ExcludedEntry:

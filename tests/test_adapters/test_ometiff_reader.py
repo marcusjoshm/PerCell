@@ -240,18 +240,15 @@ def test_multi_file_ome_tiff_is_excluded(tmp_path):
     assert [e.reason for e in scheme.excluded] == [REASON_MULTI_FILE]
 
 
-# ── plain TIFFs are unchanged: they still go to Bio-Formats ───────────
+# ── ImageJ TIFFs are unchanged: they still go to Bio-Formats ──────────
+# (plain multipage TIFFs are read natively: test_unlabelled_planes.py)
 
 
-@pytest.mark.parametrize("kind", ["imagej", "shaped"])
-def test_non_ome_multipage_tiff_still_routes_to_bioformats(tmp_path, kind):
+def test_imagej_multipage_tiff_still_routes_to_bioformats(tmp_path):
     # Four planes: tifffile reads a plain 3-page stack as one RGB plane.
     stack = np.random.default_rng(6).integers(0, 999, (1, 4, 1, 8, 8)).astype(np.uint16)
     path = tmp_path / "plain.tif"
-    if kind == "imagej":
-        tifffile.imwrite(path, stack[0, :, 0], imagej=True, metadata={"axes": "CYX"})
-    else:
-        tifffile.imwrite(path, stack[0, :, 0], photometric="minisblack")
+    tifffile.imwrite(path, stack[0, :, 0], imagej=True, metadata={"axes": "CYX"})
     assert not is_ome_tiff(path) and needs_bioformats(path)
     built = []
     st = path.stat()
