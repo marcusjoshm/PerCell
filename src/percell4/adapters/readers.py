@@ -22,8 +22,24 @@ _TIFF_UNIT_TO_UM = {
     3: 10000.0,  # 1 cm   = 10000 µm
 }
 
+# ImageJ/FIJI writes ResolutionUnit = 1 ("no unit") and puts the real unit in
+# its own metadata as ``unit``; XResolution is then pixels per that unit.
+_IMAGEJ_UNIT_TO_UM = {
+    "micron": 1.0, "microns": 1.0, "um": 1.0, "µm": 1.0,
+    "nm": 1e-3, "nanometer": 1e-3, "mm": 1e3, "millimeter": 1e3,
+    "cm": 1e4, "centimeter": 1e4, "inch": 25400.0,
+}
 
-def _pixel_size_um_from_tags(page) -> float | None:
+
+def _imagej_unit(imagej: dict | None) -> str | None:
+    """The ``unit`` from a file's ImageJ metadata, or None."""
+    if not imagej:
+        return None
+    unit = imagej.get("unit")
+    return str(unit) if unit else None
+
+
+def _pixel_size_um_from_tags(page, imagej_unit: str | None = None) -> float | None:
     """Decode µm/px from a TIFF page's XResolution + ResolutionUnit tags.
 
     TIFF stores XResolution as a (numerator, denominator) rational
@@ -32,7 +48,8 @@ def _pixel_size_um_from_tags(page) -> float | None:
 
     Returns ``None`` when:
       - XResolution is missing or zero,
-      - ResolutionUnit is missing or 1 (no physical unit), or
+      - ResolutionUnit is missing or 1 (no physical unit) and
+        ``imagej_unit`` (the ImageJ metadata's ``unit``) names none either, or
       - the value is non-positive (defensive).
     """
     tags = page.tags
@@ -51,6 +68,8 @@ def _pixel_size_um_from_tags(page) -> float | None:
     unit_tag = tags.get("ResolutionUnit")
     unit = int(unit_tag.value) if unit_tag is not None else 0
     scale = _TIFF_UNIT_TO_UM.get(unit)
+    if scale is None and unit in (0, 1) and imagej_unit:
+        scale = _IMAGEJ_UNIT_TO_UM.get(str(imagej_unit).strip().lower())
     if scale is None:
         # Unit is missing, "no unit" (1), or unsupported — can't
         # convert to physical µm.
@@ -80,7 +99,9 @@ def read_tiff(filepath: str | Path) -> dict[str, Any]:
     try:
         with tifffile.TiffFile(str(filepath)) as tif:
             if tif.pages:
-                px = _pixel_size_um_from_tags(tif.pages[0])
+                px = _pixel_size_um_from_tags(
+                    tif.pages[0], _imagej_unit(tif.imagej_metadata)
+                )
                 if px is not None:
                     metadata["pixel_size_um"] = px
     except Exception:
@@ -121,7 +142,7 @@ def read_tiff_metadata(filepath: str | Path) -> dict[str, Any]:
             page = tif.pages[0]
             metadata["shape"] = page.shape
             metadata["dtype"] = str(page.dtype)
-            px = _pixel_size_um_from_tags(page)
+            px = _pixel_size_um_from_tags(page, _imagej_unit(tif.imagej_metadata))
             if px is not None:
                 metadata["pixel_size_um"] = px
             z_spacing = _imagej_z_spacing_um(tif.imagej_metadata)

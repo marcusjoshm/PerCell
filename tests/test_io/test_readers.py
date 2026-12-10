@@ -108,6 +108,32 @@ def test_read_tiff_pixel_size_um_imagej_style_rational(tmp_path):
     assert meta["pixel_size_um"] == pytest.approx(0.1806, rel=1e-3)
 
 
+def test_read_tiff_pixel_size_um_fiji_unit_in_imagej_metadata(tmp_path):
+    """FIJI writes ResolutionUnit=1 with ``unit=micron`` in its ImageJ
+    metadata; XResolution is then pixels per micron."""
+    data = np.zeros((16, 16), dtype=np.uint16)
+    path = tmp_path / "px_fiji.tif"
+    tifffile.imwrite(
+        str(path), data, imagej=True,
+        resolution=(9.941747, 9.941747), metadata={"unit": "micron"},
+    )
+
+    assert read_tiff_metadata(path)["pixel_size_um"] == pytest.approx(0.100586, rel=1e-4)
+    assert read_tiff(path)["metadata"]["pixel_size_um"] == pytest.approx(0.100586, rel=1e-4)
+
+
+def test_read_tiff_pixel_size_um_fiji_unknown_unit_returns_none(tmp_path):
+    """An ImageJ ``unit`` that isn't a length (e.g. ``pixel``) gives no size."""
+    data = np.zeros((16, 16), dtype=np.uint16)
+    path = tmp_path / "px_fiji_pixel.tif"
+    tifffile.imwrite(
+        str(path), data, imagej=True,
+        resolution=(2.0, 2.0), metadata={"unit": "pixel"},
+    )
+
+    assert "pixel_size_um" not in read_tiff_metadata(path)
+
+
 # ── .bin reader ───────────────────────────────────────────────
 
 
